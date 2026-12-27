@@ -194,7 +194,8 @@ struct ProviderEditView: View {
                 imageMaxDimension: imageMaxDimension,
                 jpegQuality: jpegQuality,
                 timeoutSeconds: timeoutSeconds,
-                isActive: shouldActivate
+                isActive: shouldActivate,
+                isReviewDefault: shouldActivate
             )
             modelContext.insert(newConfig)
             try? KeychainStore.save(apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines), for: newConfig.id)

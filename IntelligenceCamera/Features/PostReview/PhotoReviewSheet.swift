@@ -5,7 +5,7 @@ struct PhotoReviewSheet: View {
     let image: UIImage
     let guidance: GuidanceResult?
     let isReviewing: Bool
-    let hasProvider: Bool
+    let reviewModelDisplayName: String?
     let onRequestReview: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -72,9 +72,13 @@ struct PhotoReviewSheet: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.yellow)
                     .foregroundStyle(.black)
-                    .disabled(isReviewing || !hasProvider)
+                    .disabled(isReviewing || reviewModelDisplayName == nil)
 
-                    if !hasProvider {
+                    if let reviewModelDisplayName {
+                        Label("当前拍后复盘模型：\(reviewModelDisplayName)", systemImage: "sparkles")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
                         Text("请先在设置中配置 OpenAI 或 Anthropic 接口以启用 AI 复盘。")
                             .font(.caption)
                             .foregroundStyle(.secondary)

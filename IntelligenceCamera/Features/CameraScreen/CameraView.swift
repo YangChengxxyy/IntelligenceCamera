@@ -15,6 +15,10 @@ struct CameraView: View {
         providers.first(where: \.isActive) ?? providers.first
     }
 
+    private var reviewProvider: AIProviderConfig? {
+        providers.first(where: \.isReviewDefault) ?? activeProvider
+    }
+
     private var activePreset: PromptPreset? {
         if let id = selectedPresetID, let matched = presets.first(where: { $0.id == id }) {
             return matched
@@ -81,10 +85,10 @@ struct CameraView: View {
                     image: image,
                     guidance: viewModel.postReviewGuidance,
                     isReviewing: viewModel.isReviewingPhoto,
-                    hasProvider: activeProvider != nil,
+                    reviewModelDisplayName: reviewProvider.map { "\($0.name) (\($0.modelName))" },
                     onRequestReview: {
                         Task {
-                            await viewModel.reviewLastPhoto(provider: activeProvider, preset: activePreset)
+                            await viewModel.reviewLastPhoto(provider: reviewProvider, preset: activePreset)
                         }
                     }
                 )

@@ -48,6 +48,7 @@ final class AIProviderConfig {
     var jpegQuality: Double
     var timeoutSeconds: Double
     var isActive: Bool
+    var isReviewDefault: Bool = false
     var createdAt: Date
 
     var protocolType: AIProtocolType {
@@ -66,6 +67,7 @@ final class AIProviderConfig {
         jpegQuality: Double = 0.65,
         timeoutSeconds: Double = 15,
         isActive: Bool = false,
+        isReviewDefault: Bool = false,
         createdAt: Date = .now
     ) {
         self.id = id
@@ -78,6 +80,7 @@ final class AIProviderConfig {
         self.jpegQuality = jpegQuality
         self.timeoutSeconds = timeoutSeconds
         self.isActive = isActive
+        self.isReviewDefault = isReviewDefault
         self.createdAt = createdAt
     }
 

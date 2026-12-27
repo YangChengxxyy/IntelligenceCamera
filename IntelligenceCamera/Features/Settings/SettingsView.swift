@@ -8,22 +8,50 @@ struct SettingsView: View {
     @Binding var autoIntervalSeconds: Double
     @Binding var maxAutoRequests: Int
 
-    private var activeProvider: AIProviderConfig? {
+    private var liveProvider: AIProviderConfig? {
         providers.first(where: \.isActive) ?? providers.first
+    }
+
+    private var reviewProvider: AIProviderConfig? {
+        providers.first(where: \.isReviewDefault) ?? liveProvider
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("AI 接口管理（OpenAI / Anthropic）") {
+                Section {
                     NavigationLink {
                         ProviderListView()
                     } label: {
                         HStack {
                             Label("自定义接口配置", systemImage: "cpu")
                             Spacer()
-                            Text(activeProvider?.name ?? "未配置")
-                                .foregroundStyle(activeProvider == nil ? .yellow : .secondary)
+                            Text(providers.isEmpty ? "未配置" : "\(providers.count) 个接口")
+                                .foregroundStyle(providers.isEmpty ? .yellow : .secondary)
+                        }
+                    }
+
+                    if let live = liveProvider {
+                        HStack {
+                            Label("实时指导（高速）", systemImage: "bolt.fill")
+                                .foregroundStyle(.yellow)
+                            Spacer()
+                            Text("\(live.name) · \(live.modelName)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    if let review = reviewProvider {
+                        HStack {
+                            Label("拍后复盘（旗舰）", systemImage: "sparkles")
+                                .foregroundStyle(.purple)
+                            Spacer()
+                            Text("\(review.name) · \(review.modelName)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                     }
 
@@ -32,6 +60,10 @@ struct SettingsView: View {
                     } label: {
                         Label("拍摄场景 Prompt 模板", systemImage: "text.bubble")
                     }
+                } header: {
+                    Text("AI 接口与双模型分工")
+                } footer: {
+                    Text("可在“自定义接口配置”中分别为实时构图与拍后复盘指定不同的 OpenAI 或 Anthropic 模型。")
                 }
 
                 Section {
