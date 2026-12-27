@@ -122,31 +122,6 @@ struct CameraView: View {
                 )
             }
 
-            // Preset selector menu
-            Menu {
-                ForEach(presets) { preset in
-                    Button {
-                        selectedPresetID = preset.id
-                    } label: {
-                        Label(preset.name, systemImage: preset.icon)
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: activePreset?.icon ?? "sparkles")
-                        .font(.caption)
-                    Text(activePreset?.name ?? "场景")
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .bold))
-                }
-                .foregroundStyle(.yellow)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Color.white.opacity(0.12), in: Capsule())
-            }
-
             Spacer()
 
             // Reference shot picker
@@ -350,7 +325,10 @@ struct CameraView: View {
     }
 
     private var bottomControls: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
+            // Thumb-friendly horizontal scene mode selector (like native iOS Camera)
+            presetStrip
+
             // Zoom & EV controls
             HStack(spacing: 10) {
                 ForEach([0.5, 1.0, 2.0, 3.0], id: \.self) { factor in
@@ -481,6 +459,42 @@ struct CameraView: View {
                 }
             }
             .padding(.horizontal, 28)
+        }
+    }
+
+    private var presetStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(presets) { preset in
+                        let isSelected = (preset.id == activePreset?.id)
+                        Button {
+                            selectedPresetID = preset.id
+                            HapticService.lightTap()
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                proxy.scrollTo(preset.id, anchor: .center)
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: preset.icon)
+                                    .font(.caption)
+                                Text(preset.name)
+                                    .font(.subheadline.weight(isSelected ? .bold : .medium))
+                            }
+                            .foregroundStyle(isSelected ? .black : .white.opacity(0.8))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(
+                                isSelected ? Color.yellow : Color.white.opacity(0.12),
+                                in: Capsule()
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .id(preset.id)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
         }
     }
 

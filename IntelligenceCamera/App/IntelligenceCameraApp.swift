@@ -29,12 +29,37 @@ struct IntelligenceCameraApp: App {
 
     @MainActor
     private static func seedInitialDataIfNeeded(context: ModelContext) {
-        let descriptor = FetchDescriptor<PromptPreset>()
-        let existingCount = (try? context.fetchCount(descriptor)) ?? 0
-        if existingCount == 0 {
+        let descriptor = FetchDescriptor<PromptPreset>(sortBy: [SortDescriptor(\.sortOrder)])
+        let existing = (try? context.fetch(descriptor)) ?? []
+        if existing.isEmpty {
             for preset in PromptPreset.defaultPresets {
                 context.insert(preset)
             }
+            try? context.save()
+            return
+        }
+
+        // Migrate existing built-in presets to concise names and ensure "智能" auto-scene exists at front.
+        var didChange = false
+        let renameMap: [String: String] = [
+            "人像显瘦/显高": "人像",
+            "美食探店": "美食",
+            "风景与建筑": "风景",
+            "日常通用构图": "通用"
+        ]
+        for item in existing where item.isBuiltIn {
+            if let shortName = renameMap[item.name] {
+                item.name = shortName
+                didChange = true
+            }
+        }
+        if !existing.contains(where: { $0.name == "智能" }) {
+            let autoPreset = PromptPreset.defaultPresets[0]
+            autoPreset.sortOrder = -1
+            context.insert(autoPreset)
+            didChange = true
+        }
+        if didChange {
             try? context.save()
         }
     }
