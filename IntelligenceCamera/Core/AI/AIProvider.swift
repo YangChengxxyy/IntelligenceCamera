@@ -33,30 +33,37 @@ enum AIProviderFactory {
 
 enum AIPromptBuilder {
     static let jsonSchemaInstruction = """
-    你必须严格输出单个合法的 JSON 对象（不要包含 Markdown 代码块外的多余说明），字段定义如下：
+    【评分标尺（严格执行，禁止随意给 75 分）】：
+    - 0~59：存在明显硬伤（严重倾斜、主体模糊/偏出、逆光死黑、杂物严重抢镜）
+    - 60~74：能看清主体但构图平庸、缺层次、边缘切边或焦段/机位不佳
+    - 75~84：主体明确、构图较稳，只需 1 步微调即可出片
+    - 85~100：构图、光影、主体突出度与画面干净度俱佳，可立即按快门（ready_to_shoot = true）
+
+    【输出约束】：
+    你必须严格输出单个合法的 JSON 对象（不要输出 Markdown 外的任何解释），字段如下：
     {
-      "score": 0到100的整数，表示当前画面构图与光线综合评分,
+      "score": 0到100的整数,
       "ready_to_shoot": 布尔值，当 score >= 85 时为 true,
-      "speech_tip": "不超过18字的简短口语化中文指导，适合直接语音播报",
+      "speech_tip": "不超过18字的简短口语化中文物理动作指令（如'放低机位切2x避开右侧路人'，严禁空话）",
       "direction": "none | move_left | move_right | move_up | move_down | step_back | step_closer",
       "tilt": "none | tilt_up | tilt_down | level_left | level_right",
       "camera_action": {
-        "zoom_factor": 可选数字(如 0.5, 1.0, 1.5, 2.0, 3.0，根据需要果断给出目标焦段，无需调整则为 null),
-        "ev_bias": 可选数字(-1.5到1.5之间，暗则加正值、过曝则给负值，无需调整则为 null)
+        "zoom_factor": 可选数字(0.5/1.0/1.5/2.0/3.0，需要变焦时果断给目标值，否则 null),
+        "ev_bias": 可选数字(-1.5到1.5之间，逆光暗则正值、高光过曝则负值，否则 null)
       },
       "best_crop_box": {
-        "x": 0.0到1.0之间（左上角归一化X坐标）,
-        "y": 0.0到1.0之间（左上角归一化Y坐标）,
-        "width": 0.2到1.0之间（推荐最佳构图框宽度比例）,
-        "height": 0.2到1.0之间（推荐最佳构图框高度比例）
+        "x": 0.0到1.0之间（推荐最佳构图框左上角归一化X坐标）,
+        "y": 0.0到1.0之间（推荐最佳构图框左上角归一化Y坐标）,
+        "width": 0.2到1.0之间（宽度比例）,
+        "height": 0.2到1.0之间（高度比例）
       },
       "focus_point": {
-        "x": 0.0到1.0之间（最应该对焦的主体归一化X坐标）,
-        "y": 0.0到1.0之间（最应该对焦的主体归一化Y坐标）
+        "x": 0.0到1.0之间（最应对焦的主体/眼睛归一化X坐标）,
+        "y": 0.0到1.0之间（最应对焦的主体/眼睛归一化Y坐标）
       },
-      "issues": ["最多3条简短画面问题"]
+      "issues": ["最多3条具体画面硬伤或改进点"]
     }
-    注意：请务必尽量标出画面中最有美感的构图区域 best_crop_box（如果当前满屏构图已经很好，可给接近满屏的框如 x:0.05, y:0.05, width:0.9, height:0.9）以及主体对焦点 focus_point。
+    注意：请务必尽量准确标出画面中最有美感的构图框 best_crop_box 以及主体对焦点 focus_point。
     """
 
     static func buildLiveSystemPrompt(userPreset: String) -> String {
@@ -87,7 +94,10 @@ enum AIPromptBuilder {
     static func buildPostReviewSystemPrompt(userPreset: String) -> String {
         """
         \(userPreset.trimmingCharacters(in: .whitespacesAndNewlines))
-        用户刚刚拍完这张照片，请你作为摄影质检助手快速点评：检查是否存在闭眼、对焦模糊、地平线倾斜、过曝/逆光或杂物干扰，判断是否需要重拍。
+        用户刚刚拍完这张成片，请你作为资深图片编辑进行严格质检（禁止空泛夸奖）：
+        1. 检查硬伤：是否闭眼/表情僵硬、关键主体脱焦模糊、地平线倾斜、高光过曝死白或暗部死黑、边缘杂物切边。
+        2. 给出结论：在 speech_tip 中明确告知“可直接出片”或“建议重拍 + 最关键的 1 步修正动作”。
+        3. 在 issues 数组中列出最多 3 条具体诊断（含二次裁剪或后期调色建议，如“右侧裁掉15%杂物”“压暗高光并提亮阴影”）。
 
         \(jsonSchemaInstruction)
         """

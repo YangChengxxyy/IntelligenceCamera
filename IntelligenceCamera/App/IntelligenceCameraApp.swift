@@ -39,7 +39,7 @@ struct IntelligenceCameraApp: App {
             return
         }
 
-        // Migrate existing built-in presets to concise names and ensure "智能" auto-scene exists at front.
+        // Sync built-in presets with latest professional prompts while preserving user custom presets.
         var didChange = false
         let renameMap: [String: String] = [
             "人像显瘦/显高": "人像",
@@ -47,15 +47,23 @@ struct IntelligenceCameraApp: App {
             "风景与建筑": "风景",
             "日常通用构图": "通用"
         ]
+        let latestBuiltInByName = Dictionary(uniqueKeysWithValues: PromptPreset.defaultPresets.map { ($0.name, $0) })
+
         for item in existing where item.isBuiltIn {
             if let shortName = renameMap[item.name] {
                 item.name = shortName
                 didChange = true
             }
+            if let latest = latestBuiltInByName[item.name],
+               item.systemPrompt != latest.systemPrompt {
+                item.systemPrompt = latest.systemPrompt
+                item.sortOrder = latest.sortOrder
+                didChange = true
+            }
         }
         if !existing.contains(where: { $0.name == "智能" }) {
             let autoPreset = PromptPreset.defaultPresets[0]
-            autoPreset.sortOrder = -1
+            autoPreset.sortOrder = 0
             context.insert(autoPreset)
             didChange = true
         }
