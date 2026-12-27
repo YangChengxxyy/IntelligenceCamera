@@ -5,7 +5,9 @@ import Observation
 @MainActor
 @Observable
 final class MotionMonitor {
+    #if !targetEnvironment(simulator)
     private let motionManager = CMMotionManager()
+    #endif
 
     var rollDegrees: Double = 0
     var pitchDegrees: Double = 0
@@ -16,6 +18,10 @@ final class MotionMonitor {
     }
 
     func start() {
+        #if targetEnvironment(simulator)
+        isSteady = true
+        return
+        #else
         guard motionManager.isDeviceMotionAvailable else {
             isSteady = true
             return
@@ -36,11 +42,14 @@ final class MotionMonitor {
             let accMagnitude = sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z)
             self.isSteady = (rotMagnitude < 0.35) && (accMagnitude < 0.12)
         }
+        #endif
     }
 
     func stop() {
+        #if !targetEnvironment(simulator)
         if motionManager.isDeviceMotionActive {
             motionManager.stopDeviceMotionUpdates()
         }
+        #endif
     }
 }
