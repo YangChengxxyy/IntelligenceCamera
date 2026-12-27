@@ -82,6 +82,48 @@ enum GuidanceTilt: String, Codable, Sendable {
     }
 }
 
+struct NormalizedRect: Codable, Sendable, Equatable {
+    let x: Double
+    let y: Double
+    let width: Double
+    let height: Double
+
+    var isValid: Bool {
+        width >= 0.12 && width <= 1.0 &&
+        height >= 0.12 && height <= 1.0 &&
+        x >= 0.0 && y >= 0.0 &&
+        (x + width) <= 1.05 && (y + height) <= 1.05
+    }
+
+    var clamped: NormalizedRect {
+        let cx = min(max(x, 0.0), 0.88)
+        let cy = min(max(y, 0.0), 0.88)
+        let cw = min(max(width, 0.12), 1.0 - cx)
+        let ch = min(max(height, 0.12), 1.0 - cy)
+        return NormalizedRect(x: cx, y: cy, width: cw, height: ch)
+    }
+
+    var centerPoint: NormalizedPoint {
+        NormalizedPoint(x: x + width / 2.0, y: y + height / 2.0)
+    }
+
+    /// Suggested relative zoom multiplier to fill the viewfinder with this crop box.
+    var impliedZoomMultiplier: Double {
+        let dominantSpan = max(width, height)
+        guard dominantSpan > 0.2, dominantSpan < 0.9 else { return 1.0 }
+        return min(max(1.0 / dominantSpan, 1.0), 3.0)
+    }
+}
+
+struct NormalizedPoint: Codable, Sendable, Equatable {
+    let x: Double
+    let y: Double
+
+    var clamped: NormalizedPoint {
+        NormalizedPoint(x: min(max(x, 0.05), 0.95), y: min(max(y, 0.05), 0.95))
+    }
+}
+
 struct CameraActionSuggestion: Codable, Sendable, Equatable {
     let zoomFactor: Double?
     let evBias: Double?
@@ -99,6 +141,8 @@ struct GuidanceResult: Sendable, Equatable {
     let direction: GuidanceDirection
     let tilt: GuidanceTilt
     let cameraAction: CameraActionSuggestion?
+    let bestCropBox: NormalizedRect?
+    let focusPoint: NormalizedPoint?
     let issues: [String]
     let latencyMs: Int
     let timestamp: Date

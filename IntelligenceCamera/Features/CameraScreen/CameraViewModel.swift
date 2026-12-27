@@ -24,12 +24,14 @@ final class CameraViewModel {
 
     // AI guidance state
     var isLiveAIModeEnabled: Bool = false
+    var isAIAutoControlEnabled: Bool = true
     var isVoiceEnabled: Bool = true
     var autoIntervalSeconds: Double = 4.0
     var maxAutoRequestsPerSession: Int = 30
 
     var isAnalyzing: Bool = false
     var latestGuidance: GuidanceResult?
+    var lastAutoControlSummary: String?
     var errorMessage: String?
     var sessionRequestCount: Int = 0
 
@@ -228,6 +230,10 @@ final class CameraViewModel {
                 latestGuidance = result
                 sessionRequestCount = await guidanceEngine.currentSessionCount()
 
+                if isAIAutoControlEnabled {
+                    applyAIAutoControl(from: result)
+                }
+
                 if result.readyToShoot && !lastWasReadyToShoot {
                     HapticService.readyToShoot()
                 }
@@ -248,14 +254,78 @@ final class CameraViewModel {
     }
 
     func setZoom(_ factor: Double) {
-        zoomFactor = factor
-        cameraService.setZoom(factor: factor)
+        let clamped = min(max(factor, 0.5), 5.0)
+        zoomFactor = clamped
+        cameraService.setZoom(factor: clamped)
         HapticService.lightTap()
     }
 
     func setEVBias(_ bias: Double) {
-        evBias = bias
-        cameraService.setExposureBias(bias)
+        let clamped = min(max(bias, -2.0), 2.0)
+        evBias = clamped
+        cameraService.setExposureBias(clamped)
+    }
+
+    func zoomToCropBox(_ box: NormalizedRect) {
+        let targetZoom = min(max(zoomFactor * box.impliedZoomMultiplier, 0.5), 5.0)
+        setZoom(targetZoom)
+        focusOnNormalizedPortraitPoint(box.centerPoint)
+        lastAutoControlSummary = String(format: "已对齐框选：%.1fx · 对焦中心", targetZoom)
+    }
+
+    func resetCameraControl() {
+        setZoom(1.0)
+        setEVBias(0.0)
+        lastAutoControlSummary = nil
+    }
+
+    private func applyAIAutoControl(from result: GuidanceResult) {
+        var appliedParts: [String] = []
+
+        if let suggestedZoom = result.cameraAction?.zoomFactor,
+           abs(suggestedZoom - zoomFactor) >= 0.15 {
+            let clamped = min(max(suggestedZoom, 0.5), 5.0)
+            zoomFactor = clamped
+            cameraService.setZoom(factor: clamped)
+            appliedParts.append(String(format: "%.1fx", clamped))
+        } else if let box = result.bestCropBox,
+                  box.impliedZoomMultiplier >= 1.25 {
+            let targetZoom = min(max(zoomFactor * box.impliedZoomMultiplier, 0.5), 4.0)
+            if abs(targetZoom - zoomFactor) >= 0.2 {
+                zoomFactor = targetZoom
+                cameraService.setZoom(factor: targetZoom)
+                appliedParts.append(String(format: "%.1fx", targetZoom))
+            }
+        }
+
+        if let suggestedEV = result.cameraAction?.evBias,
+           abs(suggestedEV - evBias) >= 0.15 {
+            let clamped = min(max(suggestedEV, -1.5), 1.5)
+            evBias = clamped
+            cameraService.setExposureBias(clamped)
+            appliedParts.append(String(format: "%+.1f EV", clamped))
+        }
+
+        if let targetFocus = result.focusPoint ?? result.bestCropBox?.centerPoint {
+            focusOnNormalizedPortraitPoint(targetFocus)
+            appliedParts.append("对焦主体")
+        }
+
+        if !appliedParts.isEmpty {
+            lastAutoControlSummary = "AI 已控镜：" + appliedParts.joined(separator: " · ")
+            HapticService.lightTap()
+        }
+    }
+
+    private func focusOnNormalizedPortraitPoint(_ point: NormalizedPoint) {
+        // Convert portrait UI normalized (0..1, 0..1) into landscape-right sensor device coordinates.
+        let devicePoint: CGPoint
+        if isFrontCamera {
+            devicePoint = CGPoint(x: point.y, y: point.x)
+        } else {
+            devicePoint = CGPoint(x: point.y, y: 1.0 - point.x)
+        }
+        cameraService.focusAndExpose(at: devicePoint)
     }
 
     func switchCamera() async {

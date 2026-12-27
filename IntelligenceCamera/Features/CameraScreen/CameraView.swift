@@ -159,6 +159,21 @@ struct CameraView: View {
                     .background(Color.white.opacity(0.12), in: Circle())
             }
 
+            // AI Auto-Control toggle (zoom, EV, focus)
+            Button {
+                viewModel.isAIAutoControlEnabled.toggle()
+                HapticService.lightTap()
+            } label: {
+                Image(systemName: viewModel.isAIAutoControlEnabled ? "wand.and.stars.inverse" : "wand.and.stars")
+                    .font(.subheadline)
+                    .foregroundStyle(viewModel.isAIAutoControlEnabled ? .cyan : .white.opacity(0.55))
+                    .frame(width: 34, height: 34)
+                    .background(
+                        viewModel.isAIAutoControlEnabled ? Color.cyan.opacity(0.22) : Color.white.opacity(0.12),
+                        in: Circle()
+                    )
+            }
+
             // Voice toggle
             Button {
                 viewModel.isVoiceEnabled.toggle()
@@ -243,6 +258,13 @@ struct CameraView: View {
                 isLevel: viewModel.motionMonitor.isLevel
             )
 
+            // AI visual composition framing box & subject focus target
+            CompositionBoxOverlay(
+                cropBox: viewModel.latestGuidance?.bestCropBox,
+                focusPoint: viewModel.latestGuidance?.focusPoint,
+                readyToShoot: viewModel.latestGuidance?.readyToShoot ?? false
+            )
+
             // Reference image translucent overlay for shot imitation
             if let refImage = viewModel.referenceImage {
                 Image(uiImage: refImage)
@@ -315,8 +337,11 @@ struct CameraView: View {
                     guidance: viewModel.latestGuidance,
                     isAnalyzing: viewModel.isAnalyzing,
                     errorMessage: viewModel.errorMessage,
+                    autoControlSummary: viewModel.lastAutoControlSummary,
                     onApplyZoom: { viewModel.setZoom($0) },
                     onApplyEV: { viewModel.setEVBias($0) },
+                    onZoomToCropBox: { viewModel.zoomToCropBox($0) },
+                    onResetCameraControl: { viewModel.resetCameraControl() },
                     onDismissError: { viewModel.errorMessage = nil }
                 )
                 .padding(.bottom, 14)

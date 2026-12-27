@@ -8,6 +8,8 @@ enum GuidanceParser {
         let direction: String?
         let tilt: String?
         let cameraAction: CameraActionSuggestion?
+        let bestCropBox: NormalizedRect?
+        let focusPoint: NormalizedPoint?
         let issues: [String]?
 
         enum CodingKeys: String, CodingKey {
@@ -17,6 +19,8 @@ enum GuidanceParser {
             case direction
             case tilt
             case cameraAction = "camera_action"
+            case bestCropBox = "best_crop_box"
+            case focusPoint = "focus_point"
             case issues
         }
     }
@@ -32,6 +36,13 @@ enum GuidanceParser {
             let tip = (payload.speechTip ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let finalTip = tip.isEmpty ? (ready ? "构图不错，可以拍了" : "微调机位试试") : tip
 
+            let validBox: NormalizedRect? = {
+                guard let box = payload.bestCropBox, box.isValid else { return nil }
+                return box.clamped
+            }()
+
+            let validFocus = payload.focusPoint?.clamped
+
             return GuidanceResult(
                 score: clampedScore,
                 readyToShoot: ready,
@@ -39,6 +50,8 @@ enum GuidanceParser {
                 direction: GuidanceDirection(rawValue: payload.direction ?? "none") ?? .none,
                 tilt: GuidanceTilt(rawValue: payload.tilt ?? "none") ?? .none,
                 cameraAction: sanitizeAction(payload.cameraAction),
+                bestCropBox: validBox,
+                focusPoint: validFocus,
                 issues: (payload.issues ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
                 latencyMs: latencyMs,
                 timestamp: .now
@@ -58,6 +71,8 @@ enum GuidanceParser {
             direction: .none,
             tilt: .none,
             cameraAction: nil,
+            bestCropBox: nil,
+            focusPoint: nil,
             issues: condensed.count > 48 ? [String(condensed.prefix(120))] : [],
             latencyMs: latencyMs,
             timestamp: .now

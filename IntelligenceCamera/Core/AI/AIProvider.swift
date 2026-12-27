@@ -41,11 +41,22 @@ enum AIPromptBuilder {
       "direction": "none | move_left | move_right | move_up | move_down | step_back | step_closer",
       "tilt": "none | tilt_up | tilt_down | level_left | level_right",
       "camera_action": {
-        "zoom_factor": 可选数字(如 0.5, 1.0, 2.0，无需调整则为 null),
-        "ev_bias": 可选数字(-2.0到2.0之间，无需调整则为 null)
+        "zoom_factor": 可选数字(如 0.5, 1.0, 1.5, 2.0, 3.0，根据需要果断给出目标焦段，无需调整则为 null),
+        "ev_bias": 可选数字(-1.5到1.5之间，暗则加正值、过曝则给负值，无需调整则为 null)
+      },
+      "best_crop_box": {
+        "x": 0.0到1.0之间（左上角归一化X坐标）,
+        "y": 0.0到1.0之间（左上角归一化Y坐标）,
+        "width": 0.2到1.0之间（推荐最佳构图框宽度比例）,
+        "height": 0.2到1.0之间（推荐最佳构图框高度比例）
+      },
+      "focus_point": {
+        "x": 0.0到1.0之间（最应该对焦的主体归一化X坐标）,
+        "y": 0.0到1.0之间（最应该对焦的主体归一化Y坐标）
       },
       "issues": ["最多3条简短画面问题"]
     }
+    注意：请务必尽量标出画面中最有美感的构图区域 best_crop_box（如果当前满屏构图已经很好，可给接近满屏的框如 x:0.05, y:0.05, width:0.9, height:0.9）以及主体对焦点 focus_point。
     """
 
     static func buildLiveSystemPrompt(userPreset: String) -> String {

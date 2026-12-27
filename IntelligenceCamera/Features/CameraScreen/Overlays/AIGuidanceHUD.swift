@@ -4,8 +4,11 @@ struct AIGuidanceHUD: View {
     let guidance: GuidanceResult?
     let isAnalyzing: Bool
     let errorMessage: String?
+    let autoControlSummary: String?
     let onApplyZoom: (Double) -> Void
     let onApplyEV: (Double) -> Void
+    let onZoomToCropBox: (NormalizedRect) -> Void
+    let onResetCameraControl: () -> Void
     let onDismissError: () -> Void
 
     var body: some View {
@@ -95,33 +98,63 @@ struct AIGuidanceHUD: View {
                 )
                 .padding(.horizontal, 16)
 
-                // Quick camera action chips
-                if let action = guidance.cameraAction {
-                    HStack(spacing: 8) {
-                        if let zoom = action.zoomFactor {
-                            Button {
-                                onApplyZoom(zoom)
-                            } label: {
-                                Label(String(format: "切换 %.1fx", zoom), systemImage: "camera.metering.center.weighted")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.black)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(Color.white, in: Capsule())
-                            }
+                // Auto-control execution badge
+                if let autoControlSummary {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bolt.circle.fill")
+                            .foregroundStyle(.cyan)
+                        Text(autoControlSummary)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                        Button("重置") {
+                            onResetCameraControl()
                         }
+                        .font(.caption2.bold())
+                        .foregroundStyle(.yellow)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(.black.opacity(0.68), in: Capsule())
+                }
 
-                        if let ev = action.evBias {
-                            Button {
-                                onApplyEV(ev)
-                            } label: {
-                                Label(String(format: "曝光 %+.1f EV", ev), systemImage: "sun.max.fill")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.black)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(Color.yellow, in: Capsule())
-                            }
+                // Quick camera action chips
+                HStack(spacing: 8) {
+                    if let box = guidance.bestCropBox, box.impliedZoomMultiplier > 1.15 {
+                        Button {
+                            onZoomToCropBox(box)
+                        } label: {
+                            Label("缩放到框选", systemImage: "viewfinder")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(Color.cyan, in: Capsule())
+                        }
+                    }
+
+                    if let zoom = guidance.cameraAction?.zoomFactor {
+                        Button {
+                            onApplyZoom(zoom)
+                        } label: {
+                            Label(String(format: "切换 %.1fx", zoom), systemImage: "camera.metering.center.weighted")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(Color.white, in: Capsule())
+                        }
+                    }
+
+                    if let ev = guidance.cameraAction?.evBias {
+                        Button {
+                            onApplyEV(ev)
+                        } label: {
+                            Label(String(format: "曝光 %+.1f EV", ev), systemImage: "sun.max.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(Color.yellow, in: Capsule())
                         }
                     }
                 }
