@@ -7,8 +7,13 @@ struct CameraPreviewRepresentable: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PreviewContainerView {
         let view = PreviewContainerView()
+        view.backgroundColor = .black
         view.previewLayer.session = session
         view.previewLayer.videoGravity = .resizeAspectFill
+        if let connection = view.previewLayer.connection,
+           connection.isVideoRotationAngleSupported(90) {
+            connection.videoRotationAngle = 90
+        }
 
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
         view.addGestureRecognizer(tap)
@@ -18,6 +23,11 @@ struct CameraPreviewRepresentable: UIViewRepresentable {
     func updateUIView(_ uiView: PreviewContainerView, context: Context) {
         if uiView.previewLayer.session !== session {
             uiView.previewLayer.session = session
+        }
+        if let connection = uiView.previewLayer.connection,
+           connection.isVideoRotationAngleSupported(90),
+           connection.videoRotationAngle != 90 {
+            connection.videoRotationAngle = 90
         }
     }
 

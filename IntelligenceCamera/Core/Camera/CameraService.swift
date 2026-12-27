@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os
 import Photos
 import UIKit
 
@@ -13,6 +14,7 @@ enum CameraAuthorizationState: Sendable, Equatable {
 final class CameraService: NSObject, @unchecked Sendable {
     let session = AVCaptureSession()
 
+    private let logger = Logger(subsystem: "com.intelligencecamera.app", category: "CameraService")
     private let sessionQueue = DispatchQueue(label: "com.intelligencecamera.session", qos: .userInitiated)
     private let videoOutputQueue = DispatchQueue(label: "com.intelligencecamera.videoOutput", qos: .utility)
 
@@ -31,6 +33,18 @@ final class CameraService: NSObject, @unchecked Sendable {
     private var targetJPEGQuality: Double = 0.65
 
     private var photoCaptureContinuation: CheckedContinuation<UIImage, Error>?
+    private var notificationObservers: [NSObjectProtocol] = []
+
+    override init() {
+        super.init()
+        setupSessionNotifications()
+    }
+
+    deinit {
+        for observer in notificationObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
 
     var isFrontCamera: Bool {
         stateLock.lock()
@@ -80,6 +94,7 @@ final class CameraService: NSObject, @unchecked Sendable {
             }
             if !self.session.isRunning {
                 self.session.startRunning()
+                self.logger.info("AVCaptureSession started. isRunning=\(self.session.isRunning)")
             }
         }
         #endif
@@ -116,21 +131,24 @@ final class CameraService: NSObject, @unchecked Sendable {
         #endif
     }
 
-    func setZoom(factor: Double) {
+    /// Maps user-facing zoom factor (e.g. 0.5x, 1.0x, 2.0x, 3.0x) to the physical/virtual device zoom factor.
+    func setZoom(factor displayFactor: Double) {
         #if targetEnvironment(simulator)
         return
         #else
         sessionQueue.async { [weak self] in
-            guard let device = self?.videoDeviceInput?.device else { return }
+            guard let self, let device = self.videoDeviceInput?.device else { return }
+            let wideBase = self.wideLensBaseZoomFactor(for: device)
+            let deviceZoom = displayFactor * wideBase
             do {
                 try device.lockForConfiguration()
                 let minZoom = Double(device.minAvailableVideoZoomFactor)
-                let maxZoom = min(Double(device.maxAvailableVideoZoomFactor), 6.0)
-                let clamped = min(max(factor, minZoom), maxZoom)
+                let maxZoom = min(Double(device.maxAvailableVideoZoomFactor), wideBase * 6.0)
+                let clamped = min(max(deviceZoom, minZoom), maxZoom)
                 device.ramp(toVideoZoomFactor: CGFloat(clamped), withRate: 8.0)
                 device.unlockForConfiguration()
             } catch {
-                // Ignore transient lock failures
+                self.logger.error("Failed to set zoom: \(error.localizedDescription)")
             }
         }
         #endif
@@ -189,9 +207,31 @@ final class CameraService: NSObject, @unchecked Sendable {
                     continuation.resume(throwing: NSError(domain: "CameraService", code: -1))
                     return
                 }
+                guard self.session.isRunning else {
+                    continuation.resume(throwing: NSError(
+                        domain: "CameraService",
+                        code: -3,
+                        userInfo: [NSLocalizedDescriptionKey: "相机会话未运行，请稍后重试。"]
+                    ))
+                    return
+                }
+
                 self.photoCaptureContinuation = continuation
-                let settings = AVCapturePhotoSettings()
-                settings.flashMode = .off
+
+                if let connection = self.photoOutput.connection(with: .video),
+                   connection.isVideoRotationAngleSupported(90) {
+                    connection.videoRotationAngle = 90
+                }
+
+                let settings: AVCapturePhotoSettings
+                if self.photoOutput.availablePhotoCodecTypes.contains(.jpeg) {
+                    settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
+                } else {
+                    settings = AVCapturePhotoSettings()
+                }
+                if self.photoOutput.supportedFlashModes.contains(.off) {
+                    settings.flashMode = .off
+                }
                 self.photoOutput.capturePhoto(with: settings, delegate: self)
             }
         }
@@ -227,38 +267,95 @@ final class CameraService: NSObject, @unchecked Sendable {
         }
     }
 
+    private func wideLensBaseZoomFactor(for device: AVCaptureDevice) -> Double {
+        // On virtual multi-camera devices with an ultra-wide lens (Triple / DualWide),
+        // zoomFactor 1.0 is 0.5x Ultra-Wide, and the first switch-over factor (typically 2.0) is 1.0x Main Wide.
+        if device.deviceType == .builtInTripleCamera || device.deviceType == .builtInDualWideCamera,
+           let firstSwitch = device.virtualDeviceSwitchOverVideoZoomFactors.first {
+            return firstSwitch.doubleValue
+        }
+        return 1.0
+    }
+
+    private func setupSessionNotifications() {
+        let runtimeErr = NotificationCenter.default.addObserver(
+            forName: .AVCaptureSessionRuntimeError,
+            object: session,
+            queue: nil
+        ) { [weak self] note in
+            let err = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
+            self?.logger.error("AVCaptureSession runtime error: \(err?.localizedDescription ?? "unknown")")
+            self?.sessionQueue.async {
+                if self?.session.isRunning == false {
+                    self?.session.startRunning()
+                }
+            }
+        }
+        let interrupted = NotificationCenter.default.addObserver(
+            forName: .AVCaptureSessionWasInterrupted,
+            object: session,
+            queue: nil
+        ) { [weak self] note in
+            self?.logger.warning("AVCaptureSession interrupted: \(String(describing: note.userInfo))")
+        }
+        notificationObservers = [runtimeErr, interrupted]
+    }
+
     private func configureSession(position: AVCaptureDevice.Position) {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
 
-        session.sessionPreset = .photo
+        if session.canSetSessionPreset(.photo) {
+            session.sessionPreset = .photo
+        }
 
         if let existingInput = videoDeviceInput {
             session.removeInput(existingInput)
         }
 
-        guard let device = selectBestCamera(for: position),
-              let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input) else {
+        guard let device = selectBestCamera(for: position) else {
+            logger.error("No camera device available for position \(position.rawValue)")
             return
         }
 
-        session.addInput(input)
-        videoDeviceInput = input
+        do {
+            let input = try AVCaptureDeviceInput(device: device)
+            guard session.canAddInput(input) else {
+                logger.error("Cannot add AVCaptureDeviceInput for \(device.localizedName)")
+                return
+            }
+            session.addInput(input)
+            videoDeviceInput = input
+            logger.info("Configured camera device: \(device.localizedName) (\(device.deviceType.rawValue))")
+        } catch {
+            logger.error("Failed creating AVCaptureDeviceInput: \(error.localizedDescription)")
+            return
+        }
 
         stateLock.lock()
         currentPosition = position
         stateLock.unlock()
 
+        // Default to 1.0x main wide lens on multi-camera devices.
+        let defaultZoom = wideLensBaseZoomFactor(for: device)
+        do {
+            try device.lockForConfiguration()
+            device.videoZoomFactor = CGFloat(min(max(defaultZoom, Double(device.minAvailableVideoZoomFactor)), Double(device.maxAvailableVideoZoomFactor)))
+            device.unlockForConfiguration()
+        } catch {
+            logger.error("Failed setting initial zoom: \(error.localizedDescription)")
+        }
+
         if !isConfigured {
             if session.canAddOutput(photoOutput) {
                 session.addOutput(photoOutput)
+                photoOutput.maxPhotoQualityPrioritization = .balanced
             }
 
+            // Do NOT force 32BGRA on multi-camera .photo sessions; let AVFoundation use its
+            // native hardware YUV pixel format (handled natively by CIImage) to prevent green/black frames.
             videoDataOutput.alwaysDiscardsLateVideoFrames = true
-            videoDataOutput.videoSettings = [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-            ]
+            videoDataOutput.videoSettings = nil
             videoDataOutput.setSampleBufferDelegate(self, queue: videoOutputQueue)
             if session.canAddOutput(videoDataOutput) {
                 session.addOutput(videoDataOutput)
