@@ -25,17 +25,9 @@ final class CameraViewModel {
     // AI guidance state
     var isLiveAIModeEnabled: Bool = false
     var isAIAutoControlEnabled: Bool = true
-    var isPoseWireframeEnabled: Bool = true
     var isVoiceEnabled: Bool = false
     var autoIntervalSeconds: Double = 4.0
     var maxAutoRequestsPerSession: Int = 30
-
-    // Model pose wireframe state
-    var detectedFaceCount: Int = 0
-    var activePoseID: PoseTemplateID = .none
-    var activePoseModelTip: String = ""
-    var activePoseAnchorBox: NormalizedRect?
-    private var userDismissedAutoPose: Bool = false
 
     var isAnalyzing: Bool = false
     var latestGuidance: GuidanceResult?
@@ -64,69 +56,11 @@ final class CameraViewModel {
     private var lastWasReadyToShoot: Bool = false
 
     func onAppear() async {
-        cameraService.onFaceCountUpdated = { [weak self] count in
-            Task { @MainActor [weak self] in
-                self?.handleDetectedFaceCount(count)
-            }
-        }
         authorizationState = await cameraService.checkAuthorization()
         if authorizationState == .authorized {
             cameraService.startSession()
         }
         motionMonitor.start()
-    }
-
-    private func handleDetectedFaceCount(_ count: Int) {
-        let previous = detectedFaceCount
-        detectedFaceCount = count
-
-        guard isPoseWireframeEnabled else { return }
-
-        if count > 0 {
-            // When a person enters the frame and no pose is active yet, automatically show a flattering pose wireframe.
-            if activePoseID == .none && !userDismissedAutoPose {
-                activePoseID = .standingSlim
-                activePoseModelTip = PoseTemplateID.standingSlim.defaultModelTip
-                activePoseAnchorBox = nil
-            }
-        } else if previous > 0 && latestGuidance?.poseGuide == nil {
-            // Reset auto-dismiss flag once the person leaves the frame.
-            userDismissedAutoPose = false
-        }
-    }
-
-    func cycleNextPose() {
-        userDismissedAutoPose = false
-        let next = (activePoseID == .none) ? .standingSlim : activePoseID.nextPose
-        activePoseID = next
-        activePoseModelTip = next.defaultModelTip
-        activePoseAnchorBox = nil
-        HapticService.lightTap()
-    }
-
-    func dismissPoseWireframe() {
-        activePoseID = .none
-        activePoseModelTip = ""
-        activePoseAnchorBox = nil
-        userDismissedAutoPose = true
-        HapticService.lightTap()
-    }
-
-    func togglePoseWireframeFeature() {
-        isPoseWireframeEnabled.toggle()
-        HapticService.lightTap()
-        if !isPoseWireframeEnabled {
-            activePoseID = .none
-            activePoseModelTip = ""
-            activePoseAnchorBox = nil
-        } else {
-            userDismissedAutoPose = false
-            if detectedFaceCount > 0 || latestGuidance?.poseGuide != nil {
-                activePoseID = latestGuidance?.poseGuide?.poseID ?? .standingSlim
-                activePoseModelTip = latestGuidance?.poseGuide?.modelTip ?? activePoseID.defaultModelTip
-                activePoseAnchorBox = latestGuidance?.poseGuide?.anchorBox
-            }
-        }
     }
 
     func onDisappear() {
@@ -295,19 +229,6 @@ final class CameraViewModel {
             ) {
                 latestGuidance = result
                 sessionRequestCount = await guidanceEngine.currentSessionCount()
-
-                if isPoseWireframeEnabled {
-                    if let pose = result.poseGuide, pose.poseID != .none {
-                        userDismissedAutoPose = false
-                        activePoseID = pose.poseID
-                        activePoseModelTip = pose.modelTip
-                        activePoseAnchorBox = pose.anchorBox
-                    } else if detectedFaceCount == 0 {
-                        activePoseID = .none
-                        activePoseModelTip = ""
-                        activePoseAnchorBox = nil
-                    }
-                }
 
                 if isAIAutoControlEnabled {
                     applyAIAutoControl(from: result)

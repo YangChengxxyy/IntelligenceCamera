@@ -134,64 +134,6 @@ struct CameraActionSuggestion: Codable, Sendable, Equatable {
     }
 }
 
-enum PoseTemplateID: String, CaseIterable, Codable, Identifiable, Sendable {
-    case none
-    case standingSlim = "standing_slim"
-    case lookBack = "look_back"
-    case leanWall = "lean_wall"
-    case seatedCafe = "seated_cafe"
-    case halfBodyChin = "half_body_chin"
-    case walkingCandid = "walking_candid"
-
-    var id: String { rawValue }
-
-    static var selectablePoses: [PoseTemplateID] {
-        allCases.filter { $0 != .none }
-    }
-
-    var displayName: String {
-        switch self {
-        case .none: return "关闭"
-        case .standingSlim: return "显高站姿"
-        case .lookBack: return "侧身回头"
-        case .leanWall: return "靠墙慵懒"
-        case .seatedCafe: return "探店坐姿"
-        case .halfBodyChin: return "半身托腮"
-        case .walkingCandid: return "抓拍迈步"
-        }
-    }
-
-    var defaultModelTip: String {
-        switch self {
-        case .none: return ""
-        case .standingSlim: return "重心放后脚，前脚脚尖微点地，单手轻叉腰显腿长"
-        case .lookBack: return "身体侧转45°，肩线放松，微回头看镜头微笑"
-        case .leanWall: return "单肩轻靠墙面，双腿自然交叉，视线微偏镜头"
-        case .seatedCafe: return "斜坐45°，腿部向镜头斜前方延伸，单手轻撑桌面"
-        case .halfBodyChin: return "头微侧倾，单手轻托下巴或轻撩耳侧发丝"
-        case .walkingCandid: return "自然向前迈步，身体微侧，保持松弛动态感"
-        }
-    }
-
-    var nextPose: PoseTemplateID {
-        let list = Self.selectablePoses
-        guard let idx = list.firstIndex(of: self) else { return .standingSlim }
-        return list[(idx + 1) % list.count]
-    }
-}
-
-struct PoseGuidance: Codable, Sendable, Equatable {
-    let poseID: PoseTemplateID
-    let modelTip: String
-    let anchorBox: NormalizedRect?
-
-    enum CodingKeys: String, CodingKey {
-        case poseID = "pose_id"
-        case modelTip = "model_tip"
-        case anchorBox = "anchor_box"
-    }
-}
-
 struct GuidanceResult: Sendable, Equatable {
     let score: Int
     let readyToShoot: Bool
@@ -201,7 +143,6 @@ struct GuidanceResult: Sendable, Equatable {
     let cameraAction: CameraActionSuggestion?
     let bestCropBox: NormalizedRect?
     let focusPoint: NormalizedPoint?
-    let poseGuide: PoseGuidance?
     let issues: [String]
     let latencyMs: Int
     let timestamp: Date

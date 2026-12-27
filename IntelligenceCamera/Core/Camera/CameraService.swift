@@ -34,7 +34,6 @@ final class CameraService: NSObject, @unchecked Sendable {
 
     private var photoCaptureContinuation: CheckedContinuation<UIImage, Error>?
     private var notificationObservers: [NSObjectProtocol] = []
-    var onFaceCountUpdated: (@Sendable (Int) -> Void)?
 
     override init() {
         super.init()
@@ -428,9 +427,7 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate {
         ) {
             stateLock.lock()
             latestExtractedFrame = extracted
-            let faceCallback = onFaceCountUpdated
             stateLock.unlock()
-            faceCallback?(extracted.faceCount)
         }
     }
 }
