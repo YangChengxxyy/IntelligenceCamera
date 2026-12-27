@@ -62,7 +62,7 @@ final class AIProviderConfig {
         protocolType: AIProtocolType = .openAI,
         baseURL: String? = nil,
         modelName: String? = nil,
-        maxTokens: Int = 220,
+        maxTokens: Int = 1024,
         imageMaxDimension: Int = 512,
         jpegQuality: Double = 0.65,
         timeoutSeconds: Double = 15,

@@ -13,7 +13,7 @@ struct ProviderEditView: View {
     @State private var baseURL: String = AIProtocolType.openAI.defaultBaseURL
     @State private var modelName: String = AIProtocolType.openAI.defaultModelName
     @State private var apiKey: String = ""
-    @State private var maxTokens: Int = 220
+    @State private var maxTokens: Int = 1024
     @State private var imageMaxDimension: Int = 512
     @State private var jpegQuality: Double = 0.65
     @State private var timeoutSeconds: Double = 15
@@ -84,7 +84,7 @@ struct ProviderEditView: View {
                         Slider(value: $jpegQuality, in: 0.4...0.9, step: 0.05)
                     }
 
-                    Stepper("Max Tokens：\(maxTokens)", value: $maxTokens, in: 80...800, step: 20)
+                    Stepper("Max Tokens：\(maxTokens)", value: $maxTokens, in: 256...4096, step: 128)
                     Stepper("超时时间：\(Int(timeoutSeconds)) 秒", value: $timeoutSeconds, in: 5...60, step: 5)
                 }
 
