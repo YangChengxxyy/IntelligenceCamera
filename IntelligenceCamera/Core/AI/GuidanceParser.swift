@@ -58,7 +58,23 @@ enum GuidanceParser {
             )
         }
 
-        // Graceful degradation when a model returns plain text instead of strict JSON.
+        // Graceful degradation when a model returns partial/truncated JSON or plain text.
+        if let partialTip = extractStringField("speech_tip", from: cleaned), !partialTip.isEmpty {
+            return GuidanceResult(
+                score: 70,
+                readyToShoot: false,
+                speechTip: partialTip,
+                direction: .none,
+                tilt: .none,
+                cameraAction: nil,
+                bestCropBox: nil,
+                focusPoint: nil,
+                issues: [],
+                latencyMs: latencyMs,
+                timestamp: .now
+            )
+        }
+
         let condensed = cleaned
             .replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -77,6 +93,16 @@ enum GuidanceParser {
             latencyMs: latencyMs,
             timestamp: .now
         )
+    }
+
+    private static func extractStringField(_ key: String, from text: String) -> String? {
+        let pattern = "\"\(key)\"\\s*:\\s*\"([^\"]{2,60})\""
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range(at: 1), in: text) else {
+            return nil
+        }
+        return String(text[range]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func sanitizeAction(_ action: CameraActionSuggestion?) -> CameraActionSuggestion? {

@@ -65,7 +65,7 @@ final class AIProviderConfig {
         maxTokens: Int = 1024,
         imageMaxDimension: Int = 512,
         jpegQuality: Double = 0.65,
-        timeoutSeconds: Double = 15,
+        timeoutSeconds: Double = 30,
         isActive: Bool = false,
         isReviewDefault: Bool = false,
         createdAt: Date = .now

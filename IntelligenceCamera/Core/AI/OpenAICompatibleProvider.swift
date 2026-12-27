@@ -22,36 +22,36 @@ struct OpenAICompatibleProvider: AIProvider {
         }
         images.append(imageData)
 
-        let (text, latencyMs) = try await sendVisionRequest(
+        let (text, latencyMs) = try await sendVisionRequestWithRetry(
             systemPrompt: fullSystem,
             userText: userText,
             images: images,
             detail: "low",
-            maxTokens: snapshot.maxTokens
+            maxTokens: max(snapshot.maxTokens, 1024)
         )
         return GuidanceParser.parse(rawText: text, latencyMs: latencyMs)
     }
 
     func reviewPhoto(imageData: Data, systemPrompt: String) async throws -> GuidanceResult {
         let fullSystem = AIPromptBuilder.buildPostReviewSystemPrompt(userPreset: systemPrompt)
-        let (text, latencyMs) = try await sendVisionRequest(
+        let (text, latencyMs) = try await sendVisionRequestWithRetry(
             systemPrompt: fullSystem,
             userText: "请质检这张刚拍好的照片，给出评分、问题点和是否需要重拍的简短建议。",
             images: [imageData],
             detail: "auto",
-            maxTokens: max(snapshot.maxTokens, 300)
+            maxTokens: max(snapshot.maxTokens, 1536)
         )
         return GuidanceParser.parse(rawText: text, latencyMs: latencyMs)
     }
 
     func testConnection() async throws -> String {
         let tinyJPEG = AIPromptBuilder.makeTinyTestJPEG()
-        let (text, latencyMs) = try await sendVisionRequest(
+        let (text, latencyMs) = try await sendVisionRequestWithRetry(
             systemPrompt: "你是测试助手，请用不超过12个字回答用户看到的颜色。",
             userText: "请简短说明你在这张图里看到了什么颜色，以验证视觉能力正常。",
             images: [tinyJPEG],
             detail: "low",
-            maxTokens: 40
+            maxTokens: 512
         )
         return "连接成功（\(latencyMs) ms）：\(text.trimmingCharacters(in: .whitespacesAndNewlines))"
     }
@@ -74,13 +74,57 @@ struct OpenAICompatibleProvider: AIProvider {
         return url
     }
 
-    private func sendVisionRequest(
+    /// Retries once with a larger token budget if a reasoning model exhausts max_tokens before emitting content.
+    private func sendVisionRequestWithRetry(
         systemPrompt: String,
         userText: String,
         images: [Data],
         detail: String,
         maxTokens: Int
     ) async throws -> (String, Int) {
+        let first = try await sendVisionRequest(
+            systemPrompt: systemPrompt,
+            userText: userText,
+            images: images,
+            detail: detail,
+            maxTokens: maxTokens
+        )
+        if !first.text.isEmpty {
+            return (first.text, first.latencyMs)
+        }
+
+        if first.finishReason == "length", maxTokens < 3072 {
+            let expandedTokens = min(maxTokens * 2, 4096)
+            let retry = try await sendVisionRequest(
+                systemPrompt: systemPrompt,
+                userText: userText,
+                images: images,
+                detail: detail,
+                maxTokens: expandedTokens
+            )
+            if !retry.text.isEmpty {
+                return (retry.text, retry.latencyMs)
+            }
+            if !retry.reasoningFallback.isEmpty {
+                return (retry.reasoningFallback, retry.latencyMs)
+            }
+            throw AIProviderError.decodingFailed("模型思考耗尽了 Max Tokens（\(expandedTokens)），未输出正文，请在设置中调大 Max Tokens 或换更快的模型。")
+        }
+
+        if !first.reasoningFallback.isEmpty {
+            return (first.reasoningFallback, first.latencyMs)
+        }
+
+        throw AIProviderError.emptyResponse
+    }
+
+    private func sendVisionRequest(
+        systemPrompt: String,
+        userText: String,
+        images: [Data],
+        detail: String,
+        maxTokens: Int
+    ) async throws -> (text: String, reasoningFallback: String, finishReason: String?, latencyMs: Int) {
         guard !snapshot.modelName.isEmpty else {
             throw AIProviderError.missingModel
         }
@@ -123,7 +167,7 @@ struct OpenAICompatibleProvider: AIProvider {
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = snapshot.timeoutSeconds
+        request.timeoutInterval = max(snapshot.timeoutSeconds, 25)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if !snapshot.apiKey.isEmpty {
             request.setValue("Bearer \(snapshot.apiKey)", forHTTPHeaderField: "Authorization")
@@ -144,11 +188,15 @@ struct OpenAICompatibleProvider: AIProvider {
         }
 
         let decoded = try JSONDecoder().decode(OpenAIChatResponse.self, from: data)
-        guard let content = decoded.choices.first?.message.textContent, !content.isEmpty else {
+        guard let choice = decoded.choices.first else {
             throw AIProviderError.emptyResponse
         }
 
-        return (content, latencyMs)
+        let content = (choice.message.textContent ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let reasoning = (choice.message.reasoningContent ?? choice.message.reasoning ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return (content, reasoning, choice.finishReason, latencyMs)
     }
 }
 
@@ -156,6 +204,14 @@ private struct OpenAIChatResponse: Decodable {
     struct Choice: Decodable {
         struct Message: Decodable {
             let content: MessageContent?
+            let reasoningContent: String?
+            let reasoning: String?
+
+            enum CodingKeys: String, CodingKey {
+                case content
+                case reasoningContent = "reasoning_content"
+                case reasoning
+            }
 
             var textContent: String? {
                 switch content {
@@ -180,7 +236,9 @@ private struct OpenAIChatResponse: Decodable {
 
             init(from decoder: Decoder) throws {
                 let container = try decoder.singleValueContainer()
-                if let str = try? container.decode(String.self) {
+                if container.decodeNil() {
+                    self = .string("")
+                } else if let str = try? container.decode(String.self) {
                     self = .string(str)
                 } else if let parts = try? container.decode([ContentPart].self) {
                     self = .parts(parts)
@@ -191,6 +249,12 @@ private struct OpenAIChatResponse: Decodable {
         }
 
         let message: Message
+        let finishReason: String?
+
+        enum CodingKeys: String, CodingKey {
+            case message
+            case finishReason = "finish_reason"
+        }
     }
 
     let choices: [Choice]

@@ -9,6 +9,7 @@ struct CameraView: View {
     @State private var viewModel = CameraViewModel()
     @State private var selectedPresetID: UUID?
     @State private var isSettingsPresented = false
+    @State private var isToolsExpanded = false
     @State private var selectedReferenceItem: PhotosPickerItem?
 
     private var activeProvider: AIProviderConfig? {
@@ -33,16 +34,16 @@ struct CameraView: View {
             VStack(spacing: 0) {
                 topBar
                     .padding(.horizontal, 14)
-                    .padding(.top, 8)
-                    .padding(.bottom, 10)
+                    .padding(.top, 6)
+                    .padding(.bottom, 8)
 
                 viewfinderArea
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
-                    .padding(.horizontal, 6)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .padding(.horizontal, 4)
 
                 bottomControls
-                    .padding(.top, 14)
-                    .padding(.bottom, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 12)
             }
         }
         .task {
@@ -100,22 +101,23 @@ struct CameraView: View {
         }
     }
 
+    // Minimalist 3-item top bar; secondary controls live in the collapsible tools drawer
     private var topBar: some View {
-        HStack(spacing: 10) {
-            // Live AI Mode Toggle
+        HStack {
+            // Left: Live AI Mode Toggle
             Button {
                 viewModel.toggleLiveAIMode(provider: activeProvider, preset: activePreset)
             } label: {
                 HStack(spacing: 5) {
                     Circle()
                         .fill(viewModel.isLiveAIModeEnabled ? Color.green : Color.gray)
-                        .frame(width: 7, height: 7)
-                    Text(viewModel.isLiveAIModeEnabled ? "AI 实时指导" : "AI 手动")
-                        .font(.caption.weight(.semibold))
+                        .frame(width: 6, height: 6)
+                    Text(viewModel.isLiveAIModeEnabled ? "AI 实时" : "AI 手动")
+                        .font(.caption2.weight(.semibold))
                 }
                 .foregroundStyle(.white)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
                 .background(
                     viewModel.isLiveAIModeEnabled ? Color.green.opacity(0.28) : Color.white.opacity(0.14),
                     in: Capsule()
@@ -124,64 +126,171 @@ struct CameraView: View {
 
             Spacer()
 
-            // Reference shot picker
-            let hasReferenceImage = viewModel.referenceImage != nil
-            PhotosPicker(selection: $selectedReferenceItem, matching: .images) {
-                Image(systemName: hasReferenceImage ? "photo.fill.on.rectangle.fill" : "photo.on.rectangle.angled")
-                    .font(.subheadline)
-                    .foregroundStyle(hasReferenceImage ? .yellow : .white.opacity(0.75))
-                    .frame(width: 34, height: 34)
-                    .background(Color.white.opacity(0.12), in: Circle())
-            }
-
-            // AI Auto-Control toggle (zoom, EV, focus)
+            // Center: Collapsible Tools Drawer Toggle
             Button {
-                viewModel.isAIAutoControlEnabled.toggle()
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    isToolsExpanded.toggle()
+                }
                 HapticService.lightTap()
             } label: {
-                Image(systemName: viewModel.isAIAutoControlEnabled ? "wand.and.stars.inverse" : "wand.and.stars")
-                    .font(.subheadline)
-                    .foregroundStyle(viewModel.isAIAutoControlEnabled ? .cyan : .white.opacity(0.55))
-                    .frame(width: 34, height: 34)
-                    .background(
-                        viewModel.isAIAutoControlEnabled ? Color.cyan.opacity(0.22) : Color.white.opacity(0.12),
-                        in: Circle()
-                    )
+                HStack(spacing: 4) {
+                    Image(systemName: isToolsExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("参数")
+                        .font(.caption2.weight(.semibold))
+                    if abs(viewModel.evBias) > 0.05 || viewModel.referenceImage != nil {
+                        Circle()
+                            .fill(Color.yellow)
+                            .frame(width: 5, height: 5)
+                    }
+                }
+                .foregroundStyle(isToolsExpanded ? .black : .white.opacity(0.85))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(isToolsExpanded ? Color.yellow : Color.white.opacity(0.14), in: Capsule())
             }
 
-            // Voice toggle
-            Button {
-                viewModel.isVoiceEnabled.toggle()
-            } label: {
-                Image(systemName: viewModel.isVoiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(viewModel.isVoiceEnabled ? .yellow : .white.opacity(0.6))
-                    .frame(width: 34, height: 34)
-                    .background(Color.white.opacity(0.12), in: Circle())
-            }
+            Spacer()
 
-            // Grid toggle
-            Button {
-                viewModel.showGrid.toggle()
-            } label: {
-                Image(systemName: "grid")
-                    .font(.subheadline)
-                    .foregroundStyle(viewModel.showGrid ? .yellow : .white.opacity(0.6))
-                    .frame(width: 34, height: 34)
-                    .background(Color.white.opacity(0.12), in: Circle())
-            }
-
-            // Settings button
+            // Right: Settings button
             Button {
                 isSettingsPresented = true
             } label: {
                 Image(systemName: "gearshape.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(activeProvider == nil ? .yellow : .white)
-                    .frame(width: 34, height: 34)
-                    .background(Color.white.opacity(0.12), in: Circle())
+                    .font(.caption)
+                    .foregroundStyle(activeProvider == nil ? .yellow : .white.opacity(0.85))
+                    .frame(width: 30, height: 30)
+                    .background(Color.white.opacity(0.14), in: Circle())
             }
         }
+    }
+
+    // Collapsible floating parameter drawer tucked neatly inside top of viewfinder
+    private var collapsibleToolsDrawer: some View {
+        let hasReferenceImage = viewModel.referenceImage != nil
+        return VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                toolToggleButton(
+                    title: "AI 控镜",
+                    icon: viewModel.isAIAutoControlEnabled ? "wand.and.stars.inverse" : "wand.and.stars",
+                    isActive: viewModel.isAIAutoControlEnabled,
+                    activeColor: .cyan
+                ) {
+                    viewModel.isAIAutoControlEnabled.toggle()
+                    HapticService.lightTap()
+                }
+
+                toolToggleButton(
+                    title: "语音",
+                    icon: viewModel.isVoiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                    isActive: viewModel.isVoiceEnabled,
+                    activeColor: .yellow
+                ) {
+                    viewModel.isVoiceEnabled.toggle()
+                    HapticService.lightTap()
+                }
+
+                toolToggleButton(
+                    title: "网格",
+                    icon: "grid",
+                    isActive: viewModel.showGrid,
+                    activeColor: .yellow
+                ) {
+                    viewModel.showGrid.toggle()
+                    HapticService.lightTap()
+                }
+
+                PhotosPicker(selection: $selectedReferenceItem, matching: .images) {
+                    VStack(spacing: 4) {
+                        Image(systemName: hasReferenceImage ? "photo.fill.on.rectangle.fill" : "photo.on.rectangle.angled")
+                            .font(.subheadline)
+                            .foregroundStyle(hasReferenceImage ? .black : .white)
+                            .frame(width: 36, height: 36)
+                            .background(hasReferenceImage ? Color.yellow : Color.white.opacity(0.15), in: Circle())
+                        Text("参考图")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                }
+            }
+
+            // Compact EV exposure slider
+            HStack(spacing: 8) {
+                Image(systemName: "sun.max")
+                    .font(.caption2)
+                    .foregroundStyle(abs(viewModel.evBias) > 0.05 ? .yellow : .white.opacity(0.7))
+                Text(String(format: "%+.1f EV", viewModel.evBias))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.white)
+                    .frame(width: 48, alignment: .leading)
+                Slider(
+                    value: Binding(
+                        get: { viewModel.evBias },
+                        set: { viewModel.setEVBias($0) }
+                    ),
+                    in: -2.0...2.0,
+                    step: 0.1
+                )
+                .tint(.yellow)
+                if abs(viewModel.evBias) > 0.05 {
+                    Button("归零") {
+                        viewModel.setEVBias(0.0)
+                    }
+                    .font(.caption2.bold())
+                    .foregroundStyle(.yellow)
+                }
+            }
+            .padding(.horizontal, 4)
+
+            // Reference image opacity slider when active
+            if viewModel.referenceImage != nil {
+                HStack(spacing: 8) {
+                    Text("参考图透明度")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.85))
+                    Slider(value: $viewModel.referenceOpacity, in: 0.1...0.65)
+                        .tint(.yellow)
+                    Button("清除") {
+                        selectedReferenceItem = nil
+                        viewModel.clearReferenceImage()
+                    }
+                    .font(.caption2.bold())
+                    .foregroundStyle(.red)
+                }
+                .padding(.horizontal, 4)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+        )
+        .padding(.horizontal, 12)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    private func toolToggleButton(
+        title: String,
+        icon: String,
+        isActive: Bool,
+        activeColor: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.subheadline)
+                    .foregroundStyle(isActive ? .black : .white)
+                    .frame(width: 36, height: 36)
+                    .background(isActive ? activeColor : Color.white.opacity(0.15), in: Circle())
+                Text(title)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private var viewfinderArea: some View {
@@ -189,27 +298,28 @@ struct CameraView: View {
             switch viewModel.authorizationState {
             case .authorized:
                 CameraPreviewRepresentable(session: viewModel.cameraService.session) { devicePoint, viewPoint in
+                    if isToolsExpanded {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            isToolsExpanded = false
+                        }
+                    }
                     viewModel.focus(devicePoint: devicePoint, viewPoint: viewPoint)
                 }
             case .unavailable:
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
                     Image(systemName: "camera.viewfinder")
-                        .font(.system(size: 52))
+                        .font(.system(size: 46))
                         .foregroundStyle(.white.opacity(0.4))
                     Text("模拟器预览模式")
-                        .font(.headline)
+                        .font(.subheadline.bold())
                         .foregroundStyle(.white.opacity(0.8))
-                    Text("真机运行将自动启用 AVFoundation 实时相机\n当前仍可测试 AI 接口配置与分析流程")
-                        .font(.caption)
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.white.opacity(0.5))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(white: 0.12))
             case .denied:
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
                     Image(systemName: "camera.fill")
-                        .font(.system(size: 44))
+                        .font(.system(size: 40))
                         .foregroundStyle(.yellow)
                     Text("未授予相机权限")
                         .font(.headline)
@@ -252,7 +362,7 @@ struct CameraView: View {
             if let point = viewModel.focusIndicatorPoint {
                 RoundedRectangle(cornerRadius: 4)
                     .stroke(Color.yellow, lineWidth: 1.5)
-                    .frame(width: 68, height: 68)
+                    .frame(width: 60, height: 60)
                     .position(point)
                     .allowsHitTesting(false)
             }
@@ -262,50 +372,30 @@ struct CameraView: View {
                 .opacity(viewModel.captureFlashOpacity)
                 .allowsHitTesting(false)
 
-            // Provider setup banner / Reference opacity bar at top of viewfinder
+            // Top overlay: Setup prompt OR Collapsible Tools Drawer
             VStack(spacing: 8) {
                 if activeProvider == nil {
                     Button {
                         isSettingsPresented = true
                     } label: {
-                        Label("尚未配置 AI 接口，点此添加 OpenAI / Anthropic", systemImage: "sparkles")
-                            .font(.caption.weight(.semibold))
+                        Label("点此配置 OpenAI / Anthropic 接口", systemImage: "sparkles")
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(.black)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
                             .background(Color.yellow, in: Capsule())
                     }
                 }
 
-                if viewModel.referenceImage != nil {
-                    HStack(spacing: 10) {
-                        Image(systemName: "photo.on.rectangle.angled")
-                            .font(.caption)
-                            .foregroundStyle(.yellow)
-                        Text("参考图")
-                            .font(.caption2.bold())
-                            .foregroundStyle(.white)
-                        Slider(value: $viewModel.referenceOpacity, in: 0.1...0.65)
-                            .tint(.yellow)
-                        Button {
-                            selectedReferenceItem = nil
-                            viewModel.clearReferenceImage()
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.white.opacity(0.8))
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.horizontal, 16)
+                if isToolsExpanded {
+                    collapsibleToolsDrawer
                 }
 
                 Spacer()
             }
-            .padding(.top, 12)
+            .padding(.top, 10)
 
-            // AI Guidance HUD pinned to bottom of viewfinder
+            // Compact AI Guidance HUD pinned to bottom of viewfinder
             VStack {
                 Spacer()
                 AIGuidanceHUD(
@@ -319,50 +409,35 @@ struct CameraView: View {
                     onResetCameraControl: { viewModel.resetCameraControl() },
                     onDismissError: { viewModel.errorMessage = nil }
                 )
-                .padding(.bottom, 14)
+                .padding(.bottom, 10)
             }
         }
     }
 
     private var bottomControls: some View {
-        VStack(spacing: 12) {
-            // Thumb-friendly horizontal scene mode selector (like native iOS Camera)
-            presetStrip
-
-            // Zoom & EV controls
-            HStack(spacing: 10) {
-                ForEach([0.5, 1.0, 2.0, 3.0], id: \.self) { factor in
-                    let isSelected = abs(viewModel.zoomFactor - factor) < 0.15
-                    Button {
-                        viewModel.setZoom(factor)
-                    } label: {
-                        Text(factor == 0.5 ? ".5x" : "\(Int(factor))x")
-                            .font(.caption.bold())
-                            .foregroundStyle(isSelected ? .yellow : .white)
-                            .frame(width: 34, height: 34)
-                            .background(
-                                isSelected ? Color.white.opacity(0.24) : Color.white.opacity(0.1),
-                                in: Circle()
-                            )
+        VStack(spacing: 10) {
+            // Compact Zoom + Ask AI row
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    ForEach([0.5, 1.0, 2.0, 3.0], id: \.self) { factor in
+                        let isSelected = abs(viewModel.zoomFactor - factor) < 0.15
+                        Button {
+                            viewModel.setZoom(factor)
+                        } label: {
+                            Text(factor == 0.5 ? ".5" : "\(Int(factor))x")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(isSelected ? .yellow : .white.opacity(0.8))
+                                .frame(width: 28, height: 28)
+                                .background(
+                                    isSelected ? Color.white.opacity(0.22) : Color.clear,
+                                    in: Circle()
+                                )
+                        }
                     }
                 }
-
-                Divider()
-                    .frame(height: 18)
-                    .background(Color.white.opacity(0.25))
-
-                Button {
-                    withAnimation {
-                        viewModel.showEVSlider.toggle()
-                    }
-                } label: {
-                    Label(String(format: "%+.1f", viewModel.evBias), systemImage: "sun.max")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(viewModel.showEVSlider || abs(viewModel.evBias) > 0.05 ? .yellow : .white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(Color.white.opacity(0.12), in: Capsule())
-                }
+                .padding(.horizontal, 5)
+                .padding(.vertical, 3)
+                .background(Color.white.opacity(0.1), in: Capsule())
 
                 Button {
                     viewModel.isAskSheetPresented = true
@@ -376,30 +451,11 @@ struct CameraView: View {
                 }
             }
 
-            if viewModel.showEVSlider {
-                HStack(spacing: 10) {
-                    Text("-2 EV")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.6))
-                    Slider(
-                        value: Binding(
-                            get: { viewModel.evBias },
-                            set: { viewModel.setEVBias($0) }
-                        ),
-                        in: -2.0...2.0,
-                        step: 0.1
-                    )
-                    .tint(.yellow)
-                    Text("+2 EV")
-                        .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-                .padding(.horizontal, 26)
-            }
+            // Native-style lightweight scene mode text strip
+            presetStrip
 
             // Primary shutter row
             HStack {
-                // Last photo thumbnail (tap to open post-shot AI review)
                 Button {
                     if viewModel.lastCapturedImage != nil {
                         viewModel.isReviewSheetPresented = true
@@ -414,21 +470,21 @@ struct CameraView: View {
                             Color.white.opacity(0.12)
                                 .overlay(
                                     Image(systemName: "photo")
+                                        .font(.subheadline)
                                         .foregroundStyle(.white.opacity(0.45))
                                 )
                         }
                     }
-                    .frame(width: 50, height: 50)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(Color.white.opacity(0.25), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 9)
+                            .stroke(Color.white.opacity(0.22), lineWidth: 1)
                     )
                 }
 
                 Spacer()
 
-                // Shutter button (glows green when AI says readyToShoot)
                 Button {
                     Task { await viewModel.capturePhoto() }
                 } label: {
@@ -436,36 +492,35 @@ struct CameraView: View {
                         Circle()
                             .stroke(
                                 viewModel.latestGuidance?.readyToShoot == true ? Color.green : Color.white,
-                                lineWidth: 4
+                                lineWidth: 3.5
                             )
-                            .frame(width: 74, height: 74)
+                            .frame(width: 68, height: 68)
                         Circle()
                             .fill(Color.white)
-                            .frame(width: 62, height: 62)
+                            .frame(width: 56, height: 56)
                     }
                 }
 
                 Spacer()
 
-                // Flip camera
                 Button {
                     Task { await viewModel.switchCamera() }
                 } label: {
                     Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
-                        .font(.title3)
+                        .font(.body)
                         .foregroundStyle(.white)
-                        .frame(width: 50, height: 50)
+                        .frame(width: 44, height: 44)
                         .background(Color.white.opacity(0.14), in: Circle())
                 }
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 30)
         }
     }
 
     private var presetStrip: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 18) {
                     ForEach(presets) { preset in
                         let isSelected = (preset.id == activePreset?.id)
                         Button {
@@ -475,25 +530,22 @@ struct CameraView: View {
                                 proxy.scrollTo(preset.id, anchor: .center)
                             }
                         } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: preset.icon)
-                                    .font(.caption)
+                            VStack(spacing: 3) {
                                 Text(preset.name)
-                                    .font(.subheadline.weight(isSelected ? .bold : .medium))
+                                    .font(.caption.weight(isSelected ? .bold : .medium))
+                                    .foregroundStyle(isSelected ? .yellow : .white.opacity(0.65))
+                                Circle()
+                                    .fill(isSelected ? Color.yellow : Color.clear)
+                                    .frame(width: 4, height: 4)
                             }
-                            .foregroundStyle(isSelected ? .black : .white.opacity(0.8))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(
-                                isSelected ? Color.yellow : Color.white.opacity(0.12),
-                                in: Capsule()
-                            )
+                            .padding(.vertical, 2)
+                            .padding(.horizontal, 4)
                         }
                         .buttonStyle(.plain)
                         .id(preset.id)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 24)
             }
         }
     }

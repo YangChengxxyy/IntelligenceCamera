@@ -26,7 +26,7 @@ struct AnthropicProvider: AIProvider {
             systemPrompt: fullSystem,
             userText: userText,
             images: images,
-            maxTokens: snapshot.maxTokens
+            maxTokens: max(snapshot.maxTokens, 1024)
         )
         return GuidanceParser.parse(rawText: text, latencyMs: latencyMs)
     }
@@ -37,7 +37,7 @@ struct AnthropicProvider: AIProvider {
             systemPrompt: fullSystem,
             userText: "请质检这张刚拍好的照片，给出评分、问题点和是否需要重拍的简短建议。",
             images: [imageData],
-            maxTokens: max(snapshot.maxTokens, 300)
+            maxTokens: max(snapshot.maxTokens, 1536)
         )
         return GuidanceParser.parse(rawText: text, latencyMs: latencyMs)
     }
@@ -48,7 +48,7 @@ struct AnthropicProvider: AIProvider {
             systemPrompt: "你是测试助手，请用不超过12个字回答用户看到的颜色。",
             userText: "请简短说明你在这张图里看到了什么颜色，以验证视觉能力正常。",
             images: [tinyJPEG],
-            maxTokens: 40
+            maxTokens: 512
         )
         return "连接成功（\(latencyMs) ms）：\(text.trimmingCharacters(in: .whitespacesAndNewlines))"
     }
@@ -119,7 +119,7 @@ struct AnthropicProvider: AIProvider {
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = snapshot.timeoutSeconds
+        request.timeoutInterval = max(snapshot.timeoutSeconds, 25)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(snapshot.apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")

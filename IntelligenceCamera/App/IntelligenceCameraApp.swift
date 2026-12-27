@@ -62,5 +62,24 @@ struct IntelligenceCameraApp: App {
         if didChange {
             try? context.save()
         }
+
+        // Upgrade legacy provider configs whose maxTokens/timeout were too small for reasoning VLMs.
+        let providerDescriptor = FetchDescriptor<AIProviderConfig>()
+        if let providers = try? context.fetch(providerDescriptor) {
+            var providerUpdated = false
+            for provider in providers {
+                if provider.maxTokens < 1024 {
+                    provider.maxTokens = 1024
+                    providerUpdated = true
+                }
+                if provider.timeoutSeconds < 25 {
+                    provider.timeoutSeconds = 30
+                    providerUpdated = true
+                }
+            }
+            if providerUpdated {
+                try? context.save()
+            }
+        }
     }
 }
