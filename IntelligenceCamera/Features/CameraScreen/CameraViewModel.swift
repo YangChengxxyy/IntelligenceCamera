@@ -25,7 +25,7 @@ final class CameraViewModel {
     // AI guidance state
     var isLiveAIModeEnabled: Bool = false
     var isAIAutoControlEnabled: Bool = true
-    var isVoiceEnabled: Bool = true
+    var isVoiceEnabled: Bool = false
     var autoIntervalSeconds: Double = 4.0
     var maxAutoRequestsPerSession: Int = 30
 
