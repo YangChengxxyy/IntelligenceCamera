@@ -61,9 +61,19 @@ enum AIPromptBuilder {
         "x": 0.0到1.0之间（最应对焦的主体/眼睛归一化X坐标）,
         "y": 0.0到1.0之间（最应对焦的主体/眼睛归一化Y坐标）
       },
+      "pose_guide": {
+        "pose_id": "none | standing_slim | look_back | lean_wall | seated_cafe | half_body_chin | walking_candid（画面中有人物时必须选最适合当前场景的姿势，无人物则为 none）",
+        "model_tip": "直接告诉模特怎么摆动作的一句简短中文（不超过18字，无人物则为空字符串）",
+        "anchor_box": {
+          "x": 0.0到1.0之间（建议模特人物线框放置的左上角X）,
+          "y": 0.0到1.0之间（建议模特人物线框放置的左上角Y）,
+          "width": 0.25到0.95之间（线框宽度比例）,
+          "height": 0.35到0.95之间（线框高度比例）
+        }
+      },
       "issues": ["最多3条具体画面硬伤或改进点"]
     }
-    注意：请务必尽量准确标出画面中最有美感的构图框 best_crop_box 以及主体对焦点 focus_point。
+    注意：请务必尽量准确标出画面中最有美感的构图框 best_crop_box、主体对焦点 focus_point；只要画面里出现人物，必须给出最搭场景的 pose_guide 模特动作线框与口令。
     """
 
     static func buildLiveSystemPrompt(userPreset: String) -> String {

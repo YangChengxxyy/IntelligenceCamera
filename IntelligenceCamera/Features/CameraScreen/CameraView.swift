@@ -181,6 +181,15 @@ struct CameraView: View {
                 }
 
                 toolToggleButton(
+                    title: "姿势框",
+                    icon: "figure.stand",
+                    isActive: viewModel.isPoseWireframeEnabled,
+                    activeColor: .yellow
+                ) {
+                    viewModel.togglePoseWireframeFeature()
+                }
+
+                toolToggleButton(
                     title: "语音",
                     icon: viewModel.isVoiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
                     isActive: viewModel.isVoiceEnabled,
@@ -349,6 +358,17 @@ struct CameraView: View {
                 focusPoint: viewModel.latestGuidance?.focusPoint,
                 readyToShoot: viewModel.latestGuidance?.readyToShoot ?? false
             )
+
+            // Model pose wireframe overlay (auto-triggers when person detected or AI recommends pose)
+            if viewModel.isPoseWireframeEnabled && viewModel.activePoseID != .none {
+                PoseWireframeOverlay(
+                    poseID: viewModel.activePoseID,
+                    modelTip: viewModel.activePoseModelTip,
+                    anchorBox: viewModel.activePoseAnchorBox,
+                    onNextPose: { viewModel.cycleNextPose() },
+                    onDismiss: { viewModel.dismissPoseWireframe() }
+                )
+            }
 
             // Reference image translucent overlay for shot imitation
             if let refImage = viewModel.referenceImage {

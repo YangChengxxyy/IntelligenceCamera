@@ -10,7 +10,20 @@ enum GuidanceParser {
         let cameraAction: CameraActionSuggestion?
         let bestCropBox: NormalizedRect?
         let focusPoint: NormalizedPoint?
+        let poseGuide: RawPoseGuide?
         let issues: [String]?
+
+        struct RawPoseGuide: Decodable {
+            let poseID: String?
+            let modelTip: String?
+            let anchorBox: NormalizedRect?
+
+            enum CodingKeys: String, CodingKey {
+                case poseID = "pose_id"
+                case modelTip = "model_tip"
+                case anchorBox = "anchor_box"
+            }
+        }
 
         enum CodingKeys: String, CodingKey {
             case score
@@ -21,6 +34,7 @@ enum GuidanceParser {
             case cameraAction = "camera_action"
             case bestCropBox = "best_crop_box"
             case focusPoint = "focus_point"
+            case poseGuide = "pose_guide"
             case issues
         }
     }
@@ -43,6 +57,24 @@ enum GuidanceParser {
 
             let validFocus = payload.focusPoint?.clamped
 
+            let parsedPose: PoseGuidance? = {
+                guard let raw = payload.poseGuide,
+                      let poseID = PoseTemplateID(rawValue: raw.poseID ?? "none"),
+                      poseID != .none else {
+                    return nil
+                }
+                let tip = (raw.modelTip ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let box: NormalizedRect? = {
+                    guard let b = raw.anchorBox, b.isValid else { return nil }
+                    return b.clamped
+                }()
+                return PoseGuidance(
+                    poseID: poseID,
+                    modelTip: tip.isEmpty ? poseID.defaultModelTip : tip,
+                    anchorBox: box
+                )
+            }()
+
             return GuidanceResult(
                 score: clampedScore,
                 readyToShoot: ready,
@@ -52,6 +84,7 @@ enum GuidanceParser {
                 cameraAction: sanitizeAction(payload.cameraAction),
                 bestCropBox: validBox,
                 focusPoint: validFocus,
+                poseGuide: parsedPose,
                 issues: (payload.issues ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
                 latencyMs: latencyMs,
                 timestamp: .now
@@ -69,6 +102,7 @@ enum GuidanceParser {
                 cameraAction: nil,
                 bestCropBox: nil,
                 focusPoint: nil,
+                poseGuide: nil,
                 issues: [],
                 latencyMs: latencyMs,
                 timestamp: .now
@@ -89,6 +123,7 @@ enum GuidanceParser {
             cameraAction: nil,
             bestCropBox: nil,
             focusPoint: nil,
+            poseGuide: nil,
             issues: condensed.count > 48 ? [String(condensed.prefix(120))] : [],
             latencyMs: latencyMs,
             timestamp: .now
