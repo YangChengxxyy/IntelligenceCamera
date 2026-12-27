@@ -6,6 +6,7 @@ protocol AIProvider: Sendable {
 
     func analyzeFrame(
         imageData: Data,
+        referenceImageData: Data?,
         context: CameraContext,
         systemPrompt: String,
         userQuestion: String?
@@ -55,11 +56,18 @@ enum AIPromptBuilder {
         """
     }
 
-    static func buildLiveUserPrompt(context: CameraContext, userQuestion: String?) -> String {
+    static func buildLiveUserPrompt(
+        context: CameraContext,
+        userQuestion: String?,
+        hasReferenceImage: Bool = false
+    ) -> String {
         var parts = [context.summaryText]
+        if hasReferenceImage {
+            parts.append("我提供了两张图：第 1 张是用户想模仿的【参考样片】，第 2 张是【当前实时取景画面】。请对比两者的构图、景别、机位角度与主体位置，指导用户如何调整以复刻参考图效果。")
+        }
         if let question = userQuestion?.trimmingCharacters(in: .whitespacesAndNewlines), !question.isEmpty {
             parts.append("用户当前提问：\(question)")
-        } else {
+        } else if !hasReferenceImage {
             parts.append("请分析当前取景画面，给出最关键的 1~2 步调整建议。")
         }
         return parts.joined(separator: "\n")

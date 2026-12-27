@@ -5,16 +5,27 @@ struct AnthropicProvider: AIProvider {
 
     func analyzeFrame(
         imageData: Data,
+        referenceImageData: Data?,
         context: CameraContext,
         systemPrompt: String,
         userQuestion: String?
     ) async throws -> GuidanceResult {
         let fullSystem = AIPromptBuilder.buildLiveSystemPrompt(userPreset: systemPrompt)
-        let userText = AIPromptBuilder.buildLiveUserPrompt(context: context, userQuestion: userQuestion)
+        let userText = AIPromptBuilder.buildLiveUserPrompt(
+            context: context,
+            userQuestion: userQuestion,
+            hasReferenceImage: referenceImageData != nil
+        )
+        var images: [Data] = []
+        if let ref = referenceImageData {
+            images.append(ref)
+        }
+        images.append(imageData)
+
         let (text, latencyMs) = try await sendMessagesRequest(
             systemPrompt: fullSystem,
             userText: userText,
-            imageData: imageData,
+            images: images,
             maxTokens: snapshot.maxTokens
         )
         return GuidanceParser.parse(rawText: text, latencyMs: latencyMs)
@@ -25,7 +36,7 @@ struct AnthropicProvider: AIProvider {
         let (text, latencyMs) = try await sendMessagesRequest(
             systemPrompt: fullSystem,
             userText: "请质检这张刚拍好的照片，给出评分、问题点和是否需要重拍的简短建议。",
-            imageData: imageData,
+            images: [imageData],
             maxTokens: max(snapshot.maxTokens, 300)
         )
         return GuidanceParser.parse(rawText: text, latencyMs: latencyMs)
@@ -36,13 +47,13 @@ struct AnthropicProvider: AIProvider {
         let (text, latencyMs) = try await sendMessagesRequest(
             systemPrompt: "你是测试助手，请用不超过12个字回答用户看到的颜色。",
             userText: "请简短说明你在这张图里看到了什么颜色，以验证视觉能力正常。",
-            imageData: tinyJPEG,
+            images: [tinyJPEG],
             maxTokens: 40
         )
         return "连接成功（\(latencyMs) ms）：\(text.trimmingCharacters(in: .whitespacesAndNewlines))"
     }
 
-    private func resolveEndpointURL() throws -> URL {
+    func resolveEndpointURL() throws -> URL {
         let raw = snapshot.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else {
             throw AIProviderError.invalidURL(raw)
@@ -65,7 +76,7 @@ struct AnthropicProvider: AIProvider {
     private func sendMessagesRequest(
         systemPrompt: String,
         userText: String,
-        imageData: Data,
+        images: [Data],
         maxTokens: Int
     ) async throws -> (String, Int) {
         guard !snapshot.modelName.isEmpty else {
@@ -76,7 +87,22 @@ struct AnthropicProvider: AIProvider {
         }
 
         let url = try resolveEndpointURL()
-        let base64 = imageData.base64EncodedString()
+
+        var contentBlocks: [[String: Any]] = []
+        for imgData in images {
+            contentBlocks.append([
+                "type": "image",
+                "source": [
+                    "type": "base64",
+                    "media_type": "image/jpeg",
+                    "data": imgData.base64EncodedString()
+                ]
+            ])
+        }
+        contentBlocks.append([
+            "type": "text",
+            "text": userText
+        ])
 
         let payload: [String: Any] = [
             "model": snapshot.modelName,
@@ -86,20 +112,7 @@ struct AnthropicProvider: AIProvider {
             "messages": [
                 [
                     "role": "user",
-                    "content": [
-                        [
-                            "type": "image",
-                            "source": [
-                                "type": "base64",
-                                "media_type": "image/jpeg",
-                                "data": base64
-                            ]
-                        ],
-                        [
-                            "type": "text",
-                            "text": userText
-                        ]
-                    ]
+                    "content": contentBlocks
                 ]
             ]
         ]

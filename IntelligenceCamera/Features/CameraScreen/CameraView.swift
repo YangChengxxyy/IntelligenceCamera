@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftData
 import SwiftUI
 
@@ -8,6 +9,7 @@ struct CameraView: View {
     @State private var viewModel = CameraViewModel()
     @State private var selectedPresetID: UUID?
     @State private var isSettingsPresented = false
+    @State private var selectedReferenceItem: PhotosPickerItem?
 
     private var activeProvider: AIProviderConfig? {
         providers.first(where: \.isActive) ?? providers.first
@@ -53,6 +55,20 @@ struct CameraView: View {
         .onChange(of: selectedPresetID) { _, _ in
             viewModel.syncAutoLoop(provider: activeProvider, preset: activePreset)
         }
+        .onChange(of: selectedReferenceItem) { _, newItem in
+            guard let newItem else { return }
+            Task {
+                if let data = try? await newItem.loadTransferable(type: Data.self),
+                   let image = UIImage(data: data) {
+                    viewModel.setReferenceImage(image)
+                }
+            }
+        }
+        .onChange(of: viewModel.voiceInputService.transcript) { _, newText in
+            if !newText.isEmpty {
+                viewModel.customQuestion = newText
+            }
+        }
         .sheet(isPresented: $isSettingsPresented) {
             SettingsView(
                 autoIntervalSeconds: $viewModel.autoIntervalSeconds,
@@ -76,7 +92,7 @@ struct CameraView: View {
         }
         .sheet(isPresented: $viewModel.isAskSheetPresented) {
             askAISheet
-                .presentationDetents([.height(240)])
+                .presentationDetents([.height(290)])
         }
     }
 
@@ -128,6 +144,16 @@ struct CameraView: View {
             }
 
             Spacer()
+
+            // Reference shot picker
+            let hasReferenceImage = viewModel.referenceImage != nil
+            PhotosPicker(selection: $selectedReferenceItem, matching: .images) {
+                Image(systemName: hasReferenceImage ? "photo.fill.on.rectangle.fill" : "photo.on.rectangle.angled")
+                    .font(.subheadline)
+                    .foregroundStyle(hasReferenceImage ? .yellow : .white.opacity(0.75))
+                    .frame(width: 34, height: 34)
+                    .background(Color.white.opacity(0.12), in: Circle())
+            }
 
             // Voice toggle
             Button {
@@ -213,6 +239,15 @@ struct CameraView: View {
                 isLevel: viewModel.motionMonitor.isLevel
             )
 
+            // Reference image translucent overlay for shot imitation
+            if let refImage = viewModel.referenceImage {
+                Image(uiImage: refImage)
+                    .resizable()
+                    .scaledToFill()
+                    .opacity(viewModel.referenceOpacity)
+                    .allowsHitTesting(false)
+            }
+
             if let point = viewModel.focusIndicatorPoint {
                 RoundedRectangle(cornerRadius: 4)
                     .stroke(Color.yellow, lineWidth: 1.5)
@@ -226,9 +261,9 @@ struct CameraView: View {
                 .opacity(viewModel.captureFlashOpacity)
                 .allowsHitTesting(false)
 
-            // Provider setup banner when no API is configured yet
-            if activeProvider == nil {
-                VStack {
+            // Provider setup banner / Reference opacity bar at top of viewfinder
+            VStack(spacing: 8) {
+                if activeProvider == nil {
                     Button {
                         isSettingsPresented = true
                     } label: {
@@ -239,10 +274,35 @@ struct CameraView: View {
                             .padding(.vertical, 8)
                             .background(Color.yellow, in: Capsule())
                     }
-                    .padding(.top, 12)
-                    Spacer()
                 }
+
+                if viewModel.referenceImage != nil {
+                    HStack(spacing: 10) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.caption)
+                            .foregroundStyle(.yellow)
+                        Text("参考图")
+                            .font(.caption2.bold())
+                            .foregroundStyle(.white)
+                        Slider(value: $viewModel.referenceOpacity, in: 0.1...0.65)
+                            .tint(.yellow)
+                        Button {
+                            selectedReferenceItem = nil
+                            viewModel.clearReferenceImage()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.white.opacity(0.8))
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.horizontal, 16)
+                }
+
+                Spacer()
             }
+            .padding(.top, 12)
 
             // AI Guidance HUD pinned to bottom of viewfinder
             VStack {
@@ -398,11 +458,48 @@ struct CameraView: View {
     private var askAISheet: some View {
         NavigationStack {
             VStack(spacing: 14) {
-                TextField("可选：输入具体问题（如“怎么拍显腿长？”）", text: $viewModel.customQuestion)
-                    .textFieldStyle(.roundedBorder)
+                HStack(spacing: 8) {
+                    TextField("可选：输入或语音说出问题（如“怎么拍显腿长？”）", text: $viewModel.customQuestion)
+                        .textFieldStyle(.roundedBorder)
+
+                    Button {
+                        Task {
+                            await viewModel.voiceInputService.toggleRecording()
+                        }
+                    } label: {
+                        Image(systemName: viewModel.voiceInputService.isRecording ? "stop.circle.fill" : "mic.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(viewModel.voiceInputService.isRecording ? .red : .yellow)
+                    }
+                }
+
+                if viewModel.voiceInputService.isRecording {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(.red)
+                            .frame(width: 8, height: 8)
+                        Text("正在聆听中，说完点击红色停止...")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                } else if let voiceError = viewModel.voiceInputService.errorMessage {
+                    Text(voiceError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if viewModel.referenceImage != nil {
+                    Label("已启用参考图对比模式，将结合参考图给出复刻指导", systemImage: "photo.fill.on.rectangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.yellow)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
 
                 HStack(spacing: 10) {
                     Button("直接分析当前构图") {
+                        viewModel.voiceInputService.stopRecording()
                         viewModel.isAskSheetPresented = false
                         Task {
                             await viewModel.analyzeOnce(provider: activeProvider, preset: activePreset, question: nil)
@@ -412,6 +509,7 @@ struct CameraView: View {
                     .frame(maxWidth: .infinity)
 
                     Button("带问题分析") {
+                        viewModel.voiceInputService.stopRecording()
                         let q = viewModel.customQuestion
                         viewModel.customQuestion = ""
                         viewModel.isAskSheetPresented = false
@@ -430,7 +528,10 @@ struct CameraView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { viewModel.isAskSheetPresented = false }
+                    Button("关闭") {
+                        viewModel.voiceInputService.stopRecording()
+                        viewModel.isAskSheetPresented = false
+                    }
                 }
             }
         }

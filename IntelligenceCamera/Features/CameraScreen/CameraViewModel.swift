@@ -8,6 +8,7 @@ import UIKit
 final class CameraViewModel {
     let cameraService = CameraService()
     let motionMonitor = MotionMonitor()
+    let voiceInputService = VoiceInputService()
     private let guidanceEngine = GuidanceEngine()
     private let speechService = SpeechService()
     private let frameExtractor = FrameExtractor()
@@ -43,6 +44,11 @@ final class CameraViewModel {
     var isAskSheetPresented: Bool = false
     var customQuestion: String = ""
 
+    // Reference shot imitation overlay
+    var referenceImage: UIImage?
+    var referenceImageData: Data?
+    var referenceOpacity: Double = 0.30
+
     private var autoLoopTask: Task<Void, Never>?
     private var lastLumaSignature: Double?
     private var lastWasReadyToShoot: Bool = false
@@ -60,6 +66,19 @@ final class CameraViewModel {
         cameraService.stopSession()
         motionMonitor.stop()
         speechService.stop()
+        voiceInputService.stopRecording()
+    }
+
+    func setReferenceImage(_ image: UIImage) {
+        referenceImage = image
+        referenceImageData = frameExtractor.compressImage(image, maxDimension: 512, jpegQuality: 0.65)
+        HapticService.lightTap()
+    }
+
+    func clearReferenceImage() {
+        referenceImage = nil
+        referenceImageData = nil
+        HapticService.lightTap()
     }
 
     func updateExtractionOptions(from provider: AIProviderConfig?) {
@@ -198,6 +217,7 @@ final class CameraViewModel {
             if let result = try await guidanceEngine.analyze(
                 snapshot: snapshot,
                 imageData: frame.jpegData,
+                referenceImageData: referenceImageData,
                 context: context,
                 systemPrompt: systemPrompt,
                 userQuestion: userQuestion,

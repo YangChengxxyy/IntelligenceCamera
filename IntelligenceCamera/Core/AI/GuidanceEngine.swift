@@ -21,6 +21,7 @@ actor GuidanceEngine {
     func analyze(
         snapshot: AIProviderSnapshot,
         imageData: Data,
+        referenceImageData: Data?,
         context: CameraContext,
         systemPrompt: String,
         userQuestion: String?,
@@ -45,6 +46,7 @@ actor GuidanceEngine {
             try Task.checkCancellation()
             return try await provider.analyzeFrame(
                 imageData: imageData,
+                referenceImageData: referenceImageData,
                 context: context,
                 systemPrompt: systemPrompt,
                 userQuestion: userQuestion

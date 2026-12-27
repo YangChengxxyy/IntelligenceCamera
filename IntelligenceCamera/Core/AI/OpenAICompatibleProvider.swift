@@ -5,16 +5,27 @@ struct OpenAICompatibleProvider: AIProvider {
 
     func analyzeFrame(
         imageData: Data,
+        referenceImageData: Data?,
         context: CameraContext,
         systemPrompt: String,
         userQuestion: String?
     ) async throws -> GuidanceResult {
         let fullSystem = AIPromptBuilder.buildLiveSystemPrompt(userPreset: systemPrompt)
-        let userText = AIPromptBuilder.buildLiveUserPrompt(context: context, userQuestion: userQuestion)
+        let userText = AIPromptBuilder.buildLiveUserPrompt(
+            context: context,
+            userQuestion: userQuestion,
+            hasReferenceImage: referenceImageData != nil
+        )
+        var images: [Data] = []
+        if let ref = referenceImageData {
+            images.append(ref)
+        }
+        images.append(imageData)
+
         let (text, latencyMs) = try await sendVisionRequest(
             systemPrompt: fullSystem,
             userText: userText,
-            imageData: imageData,
+            images: images,
             detail: "low",
             maxTokens: snapshot.maxTokens
         )
@@ -26,7 +37,7 @@ struct OpenAICompatibleProvider: AIProvider {
         let (text, latencyMs) = try await sendVisionRequest(
             systemPrompt: fullSystem,
             userText: "请质检这张刚拍好的照片，给出评分、问题点和是否需要重拍的简短建议。",
-            imageData: imageData,
+            images: [imageData],
             detail: "auto",
             maxTokens: max(snapshot.maxTokens, 300)
         )
@@ -38,14 +49,14 @@ struct OpenAICompatibleProvider: AIProvider {
         let (text, latencyMs) = try await sendVisionRequest(
             systemPrompt: "你是测试助手，请用不超过12个字回答用户看到的颜色。",
             userText: "请简短说明你在这张图里看到了什么颜色，以验证视觉能力正常。",
-            imageData: tinyJPEG,
+            images: [tinyJPEG],
             detail: "low",
             maxTokens: 40
         )
         return "连接成功（\(latencyMs) ms）：\(text.trimmingCharacters(in: .whitespacesAndNewlines))"
     }
 
-    private func resolveEndpointURL() throws -> URL {
+    func resolveEndpointURL() throws -> URL {
         let raw = snapshot.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else {
             throw AIProviderError.invalidURL(raw)
@@ -66,7 +77,7 @@ struct OpenAICompatibleProvider: AIProvider {
     private func sendVisionRequest(
         systemPrompt: String,
         userText: String,
-        imageData: Data,
+        images: [Data],
         detail: String,
         maxTokens: Int
     ) async throws -> (String, Int) {
@@ -75,8 +86,24 @@ struct OpenAICompatibleProvider: AIProvider {
         }
 
         let url = try resolveEndpointURL()
-        let base64 = imageData.base64EncodedString()
-        let dataURL = "data:image/jpeg;base64,\(base64)"
+
+        var contentParts: [[String: Any]] = [
+            [
+                "type": "text",
+                "text": userText
+            ]
+        ]
+
+        for imgData in images {
+            let base64 = imgData.base64EncodedString()
+            contentParts.append([
+                "type": "image_url",
+                "image_url": [
+                    "url": "data:image/jpeg;base64,\(base64)",
+                    "detail": detail
+                ]
+            ])
+        }
 
         let payload: [String: Any] = [
             "model": snapshot.modelName,
@@ -89,19 +116,7 @@ struct OpenAICompatibleProvider: AIProvider {
                 ],
                 [
                     "role": "user",
-                    "content": [
-                        [
-                            "type": "text",
-                            "text": userText
-                        ],
-                        [
-                            "type": "image_url",
-                            "image_url": [
-                                "url": dataURL,
-                                "detail": detail
-                            ]
-                        ]
-                    ]
+                    "content": contentParts
                 ]
             ]
         ]
