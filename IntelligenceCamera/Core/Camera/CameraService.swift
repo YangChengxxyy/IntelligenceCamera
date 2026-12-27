@@ -27,6 +27,7 @@ final class CameraService: NSObject, @unchecked Sendable {
 
     private var currentPosition: AVCaptureDevice.Position = .back
     private var isConfigured = false
+    private var loggedFirstFrame = false
     private var lastSampleTimestamp: TimeInterval = 0
     private var latestExtractedFrame: ExtractedFrame?
     private var targetMaxDimension: Int = 512
@@ -94,6 +95,7 @@ final class CameraService: NSObject, @unchecked Sendable {
             }
             if !self.session.isRunning {
                 self.session.startRunning()
+                print("[CameraService] startRunning finished: isRunning=\(self.session.isRunning), inputs=\(self.session.inputs.count), outputs=\(self.session.outputs.count)")
                 self.logger.info("AVCaptureSession started. isRunning=\(self.session.isRunning)")
             }
         }
@@ -283,11 +285,13 @@ final class CameraService: NSObject, @unchecked Sendable {
             object: session,
             queue: nil
         ) { [weak self] note in
+            guard let self else { return }
             let err = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
-            self?.logger.error("AVCaptureSession runtime error: \(err?.localizedDescription ?? "unknown")")
-            self?.sessionQueue.async {
-                if self?.session.isRunning == false {
-                    self?.session.startRunning()
+            print("[CameraService] RUNTIME ERROR: \(err?.localizedDescription ?? "unknown") code=\(err?.code ?? -1)")
+            self.logger.error("AVCaptureSession runtime error: \(err?.localizedDescription ?? "unknown")")
+            self.sessionQueue.async {
+                if !self.session.isRunning {
+                    self.session.startRunning()
                 }
             }
         }
@@ -296,14 +300,27 @@ final class CameraService: NSObject, @unchecked Sendable {
             object: session,
             queue: nil
         ) { [weak self] note in
+            print("[CameraService] INTERRUPTED: \(String(describing: note.userInfo))")
             self?.logger.warning("AVCaptureSession interrupted: \(String(describing: note.userInfo))")
         }
-        notificationObservers = [runtimeErr, interrupted]
+        let interruptionEnded = NotificationCenter.default.addObserver(
+            forName: .AVCaptureSessionInterruptionEnded,
+            object: session,
+            queue: nil
+        ) { [weak self] _ in
+            guard let self else { return }
+            print("[CameraService] INTERRUPTION ENDED, restarting session if needed")
+            self.sessionQueue.async {
+                if !self.session.isRunning {
+                    self.session.startRunning()
+                }
+            }
+        }
+        notificationObservers = [runtimeErr, interrupted, interruptionEnded]
     }
 
     private func configureSession(position: AVCaptureDevice.Position) {
         session.beginConfiguration()
-        defer { session.commitConfiguration() }
 
         if session.canSetSessionPreset(.photo) {
             session.sessionPreset = .photo
@@ -315,6 +332,7 @@ final class CameraService: NSObject, @unchecked Sendable {
 
         guard let device = selectBestCamera(for: position) else {
             logger.error("No camera device available for position \(position.rawValue)")
+            session.commitConfiguration()
             return
         }
 
@@ -322,29 +340,23 @@ final class CameraService: NSObject, @unchecked Sendable {
             let input = try AVCaptureDeviceInput(device: device)
             guard session.canAddInput(input) else {
                 logger.error("Cannot add AVCaptureDeviceInput for \(device.localizedName)")
+                session.commitConfiguration()
                 return
             }
             session.addInput(input)
             videoDeviceInput = input
+            print("[CameraService] Configured device: \(device.localizedName) type=\(device.deviceType.rawValue)")
             logger.info("Configured camera device: \(device.localizedName) (\(device.deviceType.rawValue))")
         } catch {
+            print("[CameraService] ERROR creating input: \(error.localizedDescription)")
             logger.error("Failed creating AVCaptureDeviceInput: \(error.localizedDescription)")
+            session.commitConfiguration()
             return
         }
 
         stateLock.lock()
         currentPosition = position
         stateLock.unlock()
-
-        // Default to 1.0x main wide lens on multi-camera devices.
-        let defaultZoom = wideLensBaseZoomFactor(for: device)
-        do {
-            try device.lockForConfiguration()
-            device.videoZoomFactor = CGFloat(min(max(defaultZoom, Double(device.minAvailableVideoZoomFactor)), Double(device.maxAvailableVideoZoomFactor)))
-            device.unlockForConfiguration()
-        } catch {
-            logger.error("Failed setting initial zoom: \(error.localizedDescription)")
-        }
 
         if !isConfigured {
             if session.canAddOutput(photoOutput) {
@@ -361,6 +373,18 @@ final class CameraService: NSObject, @unchecked Sendable {
                 session.addOutput(videoDataOutput)
             }
             isConfigured = true
+        }
+
+        session.commitConfiguration()
+
+        // Set default 1.0x main wide lens AFTER commitConfiguration() so activeFormat is finalized.
+        let defaultZoom = wideLensBaseZoomFactor(for: device)
+        do {
+            try device.lockForConfiguration()
+            device.videoZoomFactor = CGFloat(min(max(defaultZoom, Double(device.minAvailableVideoZoomFactor)), Double(device.maxAvailableVideoZoomFactor)))
+            device.unlockForConfiguration()
+        } catch {
+            logger.error("Failed setting initial zoom: \(error.localizedDescription)")
         }
     }
 
@@ -408,6 +432,12 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate {
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
+        if !loggedFirstFrame {
+            loggedFirstFrame = true
+            let fmt = CMSampleBufferGetFormatDescription(sampleBuffer)
+            let dims = fmt.map { CMVideoFormatDescriptionGetDimensions($0) }
+            print("[CameraService] FIRST FRAME RECEIVED! dims=\(dims?.width ?? 0)x\(dims?.height ?? 0)")
+        }
         // Throttle extraction to ~1.5 FPS so preview stays smooth and CPU/memory stay low.
         let now = CACurrentMediaTime()
         guard now - lastSampleTimestamp >= 0.65 else { return }

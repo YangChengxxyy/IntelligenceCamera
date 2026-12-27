@@ -3,6 +3,7 @@ import SwiftData
 import SwiftUI
 
 struct CameraView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \AIProviderConfig.createdAt) private var providers: [AIProviderConfig]
     @Query(sort: \PromptPreset.sortOrder) private var presets: [PromptPreset]
 
@@ -52,6 +53,18 @@ struct CameraView: View {
         }
         .onDisappear {
             viewModel.onDisappear()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            switch newPhase {
+            case .active:
+                if viewModel.authorizationState == .authorized {
+                    viewModel.cameraService.startSession()
+                }
+            case .background:
+                viewModel.cameraService.stopSession()
+            default:
+                break
+            }
         }
         .onChange(of: activeProvider?.id) { _, _ in
             viewModel.updateExtractionOptions(from: activeProvider)
