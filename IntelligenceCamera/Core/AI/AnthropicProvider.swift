@@ -1,0 +1,149 @@
+import Foundation
+
+struct AnthropicProvider: AIProvider {
+    let snapshot: AIProviderSnapshot
+
+    func analyzeFrame(
+        imageData: Data,
+        context: CameraContext,
+        systemPrompt: String,
+        userQuestion: String?
+    ) async throws -> GuidanceResult {
+        let fullSystem = AIPromptBuilder.buildLiveSystemPrompt(userPreset: systemPrompt)
+        let userText = AIPromptBuilder.buildLiveUserPrompt(context: context, userQuestion: userQuestion)
+        let (text, latencyMs) = try await sendMessagesRequest(
+            systemPrompt: fullSystem,
+            userText: userText,
+            imageData: imageData,
+            maxTokens: snapshot.maxTokens
+        )
+        return GuidanceParser.parse(rawText: text, latencyMs: latencyMs)
+    }
+
+    func reviewPhoto(imageData: Data, systemPrompt: String) async throws -> GuidanceResult {
+        let fullSystem = AIPromptBuilder.buildPostReviewSystemPrompt(userPreset: systemPrompt)
+        let (text, latencyMs) = try await sendMessagesRequest(
+            systemPrompt: fullSystem,
+            userText: "请质检这张刚拍好的照片，给出评分、问题点和是否需要重拍的简短建议。",
+            imageData: imageData,
+            maxTokens: max(snapshot.maxTokens, 300)
+        )
+        return GuidanceParser.parse(rawText: text, latencyMs: latencyMs)
+    }
+
+    func testConnection() async throws -> String {
+        let tinyJPEG = AIPromptBuilder.makeTinyTestJPEG()
+        let (text, latencyMs) = try await sendMessagesRequest(
+            systemPrompt: "你是测试助手，请用不超过12个字回答用户看到的颜色。",
+            userText: "请简短说明你在这张图里看到了什么颜色，以验证视觉能力正常。",
+            imageData: tinyJPEG,
+            maxTokens: 40
+        )
+        return "连接成功（\(latencyMs) ms）：\(text.trimmingCharacters(in: .whitespacesAndNewlines))"
+    }
+
+    private func resolveEndpointURL() throws -> URL {
+        let raw = snapshot.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else {
+            throw AIProviderError.invalidURL(raw)
+        }
+        let normalized = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
+        let endpointString: String
+        if normalized.hasSuffix("/v1/messages") || normalized.hasSuffix("/messages") {
+            endpointString = normalized
+        } else if normalized.hasSuffix("/v1") {
+            endpointString = "\(normalized)/messages"
+        } else {
+            endpointString = "\(normalized)/v1/messages"
+        }
+        guard let url = URL(string: endpointString) else {
+            throw AIProviderError.invalidURL(endpointString)
+        }
+        return url
+    }
+
+    private func sendMessagesRequest(
+        systemPrompt: String,
+        userText: String,
+        imageData: Data,
+        maxTokens: Int
+    ) async throws -> (String, Int) {
+        guard !snapshot.modelName.isEmpty else {
+            throw AIProviderError.missingModel
+        }
+        guard !snapshot.apiKey.isEmpty else {
+            throw AIProviderError.missingAPIKey
+        }
+
+        let url = try resolveEndpointURL()
+        let base64 = imageData.base64EncodedString()
+
+        let payload: [String: Any] = [
+            "model": snapshot.modelName,
+            "max_tokens": maxTokens,
+            "temperature": 0.3,
+            "system": systemPrompt,
+            "messages": [
+                [
+                    "role": "user",
+                    "content": [
+                        [
+                            "type": "image",
+                            "source": [
+                                "type": "base64",
+                                "media_type": "image/jpeg",
+                                "data": base64
+                            ]
+                        ],
+                        [
+                            "type": "text",
+                            "text": userText
+                        ]
+                    ]
+                ]
+            ]
+        ]
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = snapshot.timeoutSeconds
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(snapshot.apiKey, forHTTPHeaderField: "x-api-key")
+        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let start = Date()
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw AIProviderError.emptyResponse
+        }
+
+        guard (200...299).contains(httpResponse.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? "未知错误"
+            throw AIProviderError.httpError(statusCode: httpResponse.statusCode, message: body)
+        }
+
+        let decoded = try JSONDecoder().decode(AnthropicMessageResponse.self, from: data)
+        let text = decoded.content
+            .filter { $0.type == "text" }
+            .compactMap(\.text)
+            .joined(separator: "\n")
+
+        guard !text.isEmpty else {
+            throw AIProviderError.emptyResponse
+        }
+
+        return (text, latencyMs)
+    }
+}
+
+private struct AnthropicMessageResponse: Decodable {
+    struct Block: Decodable {
+        let type: String
+        let text: String?
+    }
+
+    let content: [Block]
+}
